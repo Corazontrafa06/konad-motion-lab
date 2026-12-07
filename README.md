@@ -6,7 +6,7 @@ Situs aktif: https://konad-motion-lab.vercel.app/
 
 ## Fitur
 
-- Model bawaan Konad statis: **53 tulang, 30.027 triangle**, tanpa klip awal.
+- Model bawaan Konad SF4-66: **66 tulang (23 badan + 30 jari + 6 twist lengan/paha + 4 weapon socket + 3 kontak/aim), 30.027 triangle, PBR AO aktif**, tanpa klip awal. Model baseline 53 tulang tetap disimpan di `assets/Konad-Fighter-Static-53.glb`.
 - Kamera orbit/sentuh, preset depan/samping/belakang/tiga perempat, skeleton, wireframe, grid, dan screenshot.
 - Pemutar klip dengan seek, kecepatan, loop, dan urutan klip.
 - Impor GLB lokal; pilih video lokal → Live mocap atau Bake animasi → export GLB.
@@ -47,7 +47,7 @@ Dependency dikunci: Three.js `0.180.0` dan esbuild `0.25.12`. `package-lock.json
 
 - `src/`: viewer, player, validasi GLB, retargeting, dan mocap.
 - `web/`: template HTML, panel, dan CSS.
-- `assets/`: GLB rig53 asli dan demo rig25 untuk rebuild.
+- `assets/`: GLB rig SF4-66 aktif, baseline rig53 asli, dan demo rig25 untuk rebuild.
 - `vendor/mediapipe/`: engine JavaScript, WASM, dan model Pose Lite.
 - `tests/`: tiga suite unit test.
 - `dist/hosted-02/`: salinan release siap dilayani melalui HTTP(S).

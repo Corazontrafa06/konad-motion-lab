@@ -31,6 +31,19 @@ const CHILD_ROLE = {
   upperArmR: 'forearmR', forearmR: 'handR', thighL: 'shinL', shinL: 'footL', thighR: 'shinR', shinR: 'footR'
 };
 const UPPER_BODY_ROLES = new Set(['chest', 'head', 'upperArmL', 'forearmL', 'handL', 'upperArmR', 'forearmR', 'handR']);
+const CLAVICLE_MAP = [
+  ['L', 'upperArmL', ['leftshoulder', 'lshoulder', 'leftclavicle', 'lclavicle']],
+  ['R', 'upperArmR', ['rightshoulder', 'rshoulder', 'rightclavicle', 'rclavicle']]
+];
+const TWIST_SPECS = [
+  // [canonicalName, parentRole, childRole, factor]
+  ['leftarmtwist', 'upperArmL', 'forearmL', -0.45],
+  ['rightarmtwist', 'upperArmR', 'forearmR', -0.45],
+  ['leftforearmtwist', 'forearmL', 'handL', 0.55],
+  ['rightforearmtwist', 'forearmR', 'handR', 0.55],
+  ['leftuplegtwist', 'thighL', 'shinL', -0.40],
+  ['rightuplegtwist', 'thighR', 'shinR', -0.40]
+];
 const PAIRS = [0, 4, 5, 6, 1, 2, 3, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17, 20, 19, 22, 21, 24, 23, 26, 25, 28, 27, 30, 29, 32, 31];
 const EPS = 1e-12;
 const V = () => new THREE.Vector3();
@@ -79,6 +92,17 @@ function applyPoleTwist(swingQ, boneAxis, restPole, targetPole, weight = 1, maxR
   const angle = THREE.MathUtils.clamp(Math.atan2(sinVal, cosVal), -maxRadians, maxRadians) * weight;
   if (!Number.isFinite(angle) || Math.abs(angle) < 1e-6) return swingQ;
   return new THREE.Quaternion().setFromAxisAngle(boneAxis, angle).multiply(swingQ).normalize();
+}
+
+// Signed twist angle (radians, [-pi, pi]) of a local delta quaternion around localAxis.
+function signedTwistAngle(localDelta, localAxis) {
+  const proj = localDelta.x * localAxis.x + localDelta.y * localAxis.y + localDelta.z * localAxis.z;
+  const w = localDelta.w;
+  if (!Number.isFinite(proj) || !Number.isFinite(w) || (proj * proj + w * w) < EPS) return 0;
+  let angle = 2 * Math.atan2(proj, w);
+  if (angle > Math.PI) angle -= 2 * Math.PI;
+  else if (angle < -Math.PI) angle += 2 * Math.PI;
+  return angle;
 }
 
 function points(raw, mirror, image = false, minConf = .5) {
@@ -190,6 +214,11 @@ export class PoseRetargeter {
       if (key === 'footL' || key === 'footR') {
         this._footBones.push(bone);
         if (child) this._footBones.push(child);
+        for (const extra of bone.children) {
+          if (extra.isBone && this._rest.has(extra) && /heel/i.test(extra.name) && !this._footBones.includes(extra)) {
+            this._footBones.push(extra);
+          }
+        }
       }
       let dir = child && direction(this._rest.get(bone).worldPosition, this._rest.get(child).worldPosition);
       if (!dir && key === 'head') dir = up?.clone(); // Terminal head uses anatomical up, not an invented child.
@@ -197,6 +226,31 @@ export class PoseRetargeter {
     }
     this._restFootY = this._footBones.length
       ? Math.min(...this._footBones.map(b => this._rest.get(b).worldPosition.y)) : null;
+
+    // Detect optional SF4 auxiliary bones: clavicles and limb twist bones.
+    const mappedSet = new Set(ROLES.map(({key}) => this._bone(key)).filter(Boolean));
+    this._clavicles = [];
+    for (const [side, armRole, aliases] of CLAVICLE_MAP) {
+      const armBone = this._bone(armRole);
+      if (!armBone) continue;
+      let parent = armBone.parent;
+      while (parent && parent.isBone && !mappedSet.has(parent)) {
+        if (aliases.includes(canonicalName(parent.name)) && this._rest.has(parent)) {
+          this._clavicles.push({side, armRole, bone: parent});
+          break;
+        }
+        parent = parent.parent;
+      }
+    }
+    this._twistBones = [];
+    for (const [canon, parentRole, childRole, factor] of TWIST_SPECS) {
+      const par = this._bone(parentRole), ch = this._bone(childRole);
+      if (!par || !ch) continue;
+      const tb = par.children.find(b => b.isBone && !mappedSet.has(b) && this._rest.has(b) && canonicalName(b.name) === canon);
+      if (!tb) continue;
+      const localAxis = unit(this._rest.get(ch).position.clone()) || new THREE.Vector3(0, 1, 0);
+      this._twistBones.push({bone: tb, parentBone: par, childBone: ch, factor, localAxis, mode: factor > 0 ? 'distal' : 'proximal'});
+    }
     this._ordered = ROLES.map(({key}) => key).filter(key => this._bone(key))
       .sort((a, b) => this._rest.get(this._bone(a)).depth - this._rest.get(this._bone(b)).depth);
   }
@@ -358,23 +412,57 @@ export class PoseRetargeter {
     if (!targets.size) return {applied: false, usable, reason: 'degenerate-or-missing-segments'};
     if (hipBasis) this._bodyDelta.copy(bodyDelta);
     this._restoreTree(); // Positions/scales and unmanaged joints remain exactly bind-rest.
+
+    // Compute optional clavicle targets (subtle scapulohumeral elevation/protraction).
+    const clavTargets = new Map();
+    for (const {armRole, bone: clav} of this._clavicles) {
+      if (!modelDirs[armRole] || !this._aims.has(armRole)) continue;
+      const restArmDir = this._aims.get(armRole).clone().applyQuaternion(chestDelta);
+      const armSwing = safeFromUnitVectors(restArmDir, modelDirs[armRole], this._modelForward.clone().applyQuaternion(chestDelta));
+      const angle = armSwing.angleTo(new THREE.Quaternion());
+      const frac = angle > 1e-4 ? Math.min(0.24, 0.30 / angle) : 0;
+      const partial = new THREE.Quaternion().slerp(armSwing, frac);
+      const clavTarget = partial.multiply(chestDelta).multiply(this._rest.get(clav).worldQuaternion).normalize();
+      if (finite(clavTarget) && clavTarget.lengthSq() > EPS) clavTargets.set(clav, clavTarget);
+    }
+
     let applied = false;
-    for (const key of this._ordered) {
-      const bone = this._bone(key), target = targets.get(bone);
+    const applySmoothedBone = (bone, target) => {
       const previous = this._smoothed.get(bone);
       let alpha = baseAlpha;
       if (adaptive && target && previous) {
-        // One-Euro-style velocity boost: fast motion tracks crisply, still poses stay smooth.
         const speed = previous.angleTo(target) / Math.max(dt, 1 / 120);
         const boost = smoothstep(.6, 5.5, speed);
         alpha = baseAlpha + (1 - baseAlpha) * boost * .72;
       }
       const q = target ? (previous ? previous.clone().slerp(target, alpha) : target.clone()) : previous;
+      if (q && this._writeWorldQuaternion(bone, q)) {
+        if (target) { this._smoothed.set(bone, q.clone()); return true; }
+      }
+      return false;
+    };
+    const clavByArm = new Map(this._clavicles.map(c => [c.armRole, c.bone]));
+    for (const key of this._ordered) {
+      const clav = clavByArm.get(key);
+      if (clav) applySmoothedBone(clav, clavTargets.get(clav));
+      const bone = this._bone(key), target = targets.get(bone);
       // A missing segment keeps its previous absolute orientation; before its first
       // reliable observation it safely inherits its parent's rest-local transform.
-      if (q && this._writeWorldQuaternion(bone, q)) {
-        if (target) { this._smoothed.set(bone, q.clone()); applied = true; }
-      }
+      if (applySmoothedBone(bone, target)) applied = true;
+    }
+
+    // Drive optional SF4 limb twist bones (smooth forearm pronation + upper-arm/thigh counter-twist).
+    for (const {bone: tb, parentBone, childBone, factor, localAxis, mode} of this._twistBones) {
+      const sourceBone = mode === 'distal' ? childBone : parentBone;
+      const restLocal = this._rest.get(sourceBone).quaternion;
+      const deltaLocal = restLocal.clone().invert().multiply(sourceBone.quaternion).normalize();
+      const rawTwist = signedTwistAngle(deltaLocal, localAxis);
+      const twist = THREE.MathUtils.clamp(rawTwist, -1.45, 1.45) * factor;
+      const restTwist = this._rest.get(tb).quaternion;
+      const twistQ = new THREE.Quaternion().setFromAxisAngle(localAxis, twist);
+      tb.quaternion.copy(restTwist).multiply(twistQ).normalize();
+      tb.updateMatrix();
+      tb.updateWorldMatrix(false, true);
     }
     const hip = this._bone('hips');
     if (options.hipDrop === false) {

@@ -421,3 +421,60 @@ test('hipLateral tracks sideways shift and footFloor prevents feet sinking below
   const minFootY = Math.min(bones.footL.getWorldPosition(new THREE.Vector3()).y, bones.footR.getWorldPosition(new THREE.Vector3()).y);
   assert.ok(minFootY >= restFootY - 1e-4, `foot sank: ${minFootY} < ${restFootY}`);
 });
+
+test('SF4-66 real GLB passes validateGLB and drives 2 clavicles + 6 twist bones cleanly', () => {
+  const fs = require('node:fs');
+  const {validateGLB} = require('../src/glb-guard.cjs');
+  const glbPath = path.resolve(__dirname, '../assets/Konad-Fighter-SF4-66.glb');
+  const buf = fs.readFileSync(glbPath);
+  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  const meta = validateGLB(ab);
+  assert.equal(meta.joints, 66);
+  assert.equal(meta.triangles, 30027);
+  assert.ok(meta.document.materials[0].occlusionTexture, 'ORM occlusionTexture must be wired');
+
+  // Reconstruct the real 66-bone Three.js hierarchy from the GLB document.
+  const doc = meta.document;
+  const jointSet = new Set(doc.skins[0].joints);
+  const objs = doc.nodes.map((n, i) => {
+    const o = jointSet.has(i) ? new THREE.Bone() : new THREE.Group();
+    o.name = n.name || '';
+    if (n.translation) o.position.fromArray(n.translation);
+    if (n.rotation) o.quaternion.fromArray(n.rotation);
+    if (n.scale) o.scale.fromArray(n.scale);
+    return o;
+  });
+  doc.nodes.forEach((n, i) => {
+    for (const c of n.children || []) objs[i].add(objs[c]);
+  });
+  const root = objs[doc.scenes[0].nodes[0]];
+  root.updateMatrixWorld(true);
+
+  const solver = new PoseRetargeter(root);
+  assert.equal(solver.bones.length, 66);
+  assert.deepEqual(solver.problems(), {missing: [], duplicates: [], ready: true});
+  assert.equal(solver._clavicles.length, 2);
+  assert.equal(solver._twistBones.length, 6);
+
+  // High punch + bent elbow + raised knee kick pose
+  const punchPose = landmarks({
+    13: [.45, 2.05, .35], 15: [.55, 2.15, .75], 19: [.58, 2.22, .88],
+    25: [.25, .95, .42], 27: [.25, .55, .65]
+  }, .25);
+  assert.equal(apply(solver, punchPose, image(.65, .35), {hipDrop: true, hipLateral: true, footFloor: true}).applied, true);
+
+  // LeftShoulder clavicle should rotate gently from rest when arm raises overhead
+  const leftClav = solver._clavicles.find(c => c.side === 'L').bone;
+  const restClavQ = solver._rest.get(leftClav).quaternion;
+  assert.ok(leftClav.quaternion.angleTo(restClavQ) > 0.02, 'clavicle should engage on high arm raise');
+  assert.ok(leftClav.quaternion.angleTo(restClavQ) < 0.45, 'clavicle rotation should remain bounded');
+
+  // At least one twist bone should actively counter-twist on the posed arm/thigh
+  const movedTwists = solver._twistBones.filter(({bone}) => bone.quaternion.angleTo(solver._rest.get(bone).quaternion) > 0.01);
+  assert.ok(movedTwists.length >= 2, `expected active twist bones, got ${movedTwists.length}`);
+
+  // All 66 bone captures remain finite unit quaternions
+  const cap = solver.capture();
+  assert.equal(Object.keys(cap.quaternions).length, 66);
+  finiteCapture(solver);
+});

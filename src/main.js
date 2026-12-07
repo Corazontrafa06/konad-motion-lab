@@ -301,12 +301,12 @@ async function loadBuffer(buffer, name, source) {
     state.source = source; state.error = null; state.ready = true;
     unloadModel(previous);
     $('model-name').textContent = name;
-    $('model-subtitle').textContent = source === 'default' ? 'Rig statis · 53 tulang · 30.027 triangle' : source === 'demo' ? 'Demo rig25 · Jab → Cross → Hook → FrontKick' : 'GLB lokal · tanpa upload';
+    $('model-subtitle').textContent = source === 'default' ? 'Rig SF4-66 · 66 tulang · 30.027 triangle' : source === 'demo' ? 'Demo rig25 · Jab → Cross → Hook → FrontKick' : 'GLB lokal · tanpa upload';
     $('triangle-count').textContent = formatInt(metadata.triangles);
     $('bone-count').textContent = formatInt(metadata.joints);
     $('clip-count').textContent = `${clips.length} clip`;
     $('asset-status').textContent = 'Siap';
-    $('asset-note').textContent = source === 'default' ? 'Build revisi 53 tulang (23 badan + 30 jari), tanpa klip animasi. Data GLB diperiksa; mutu deformasi belum tervalidasi. Video mocap hanya menggerakkan badan, bukan jari.' : source === 'demo' ? 'Contoh lama RigNet: 25 tulang dan empat klip. Ini model terpisah, bukan gerakan yang sudah dipindahkan ke rig53.' : 'Model pilihan lo, diproses hanya di browser. Studio tidak mengubah atau menyimpan file sumber.';
+    $('asset-note').textContent = source === 'default' ? 'Rig SF4-66 (23 badan + 30 jari + 6 twist lengan/paha + 4 weapon socket + 3 kontak/aim, PBR AO aktif), tanpa klip awal. Video mocap otomatis menggerakkan clavicle dan twist bone.' : source === 'demo' ? 'Contoh lama RigNet: 25 tulang dan empat klip. Ini model terpisah, bukan gerakan yang sudah dipindahkan ke rig66.' : 'Model pilihan lo, diproses hanya di browser. Studio tidak mengubah atau menyimpan file sumber.';
     $('load-default').hidden = source === 'default';
     $('skeleton').checked = $('wireframe').checked = false;
     buildClipUI();
@@ -333,7 +333,7 @@ function decodeDefault() {
 }
 function loadDefault() {
   if (state.busy || state.locked || state.fatal) return Promise.resolve(false);
-  return loadBuffer(decodeDefault(), 'Konad · Fighter Static 53', 'default');
+  return loadBuffer(decodeDefault(), 'Konad · Fighter SF4-66', 'default');
 }
 async function loadDemo() {
   if (state.busy || state.locked || state.fatal) return false;
@@ -504,7 +504,8 @@ async function main() {
     controls.addEventListener('change', () => { state.dirty = true; });
     scene.add(new THREE.HemisphereLight(0xf7faff, 0x58697b, 2.3));
     const key = new THREE.DirectionalLight(0xfff2e2, 3.1); key.position.set(4, 6, -5); scene.add(key);
-    const fill = new THREE.DirectionalLight(0xd9eaff, 1.4); fill.position.set(-3, 2, 4); scene.add(fill);
+    const fill = new THREE.DirectionalLight(0xd9eaff, 1.3); fill.position.set(-3, 2, 4); scene.add(fill);
+    const rim = new THREE.DirectionalLight(0xaad4ff, 2.0); rim.position.set(-4.5, 4.2, 3.8); scene.add(rim);
     ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), new THREE.MeshStandardMaterial({color: 0xd2dde7, roughness: 1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2}));
     ground.rotation.x = -Math.PI / 2; ground.position.y = -.02; scene.add(ground);
     grid = new THREE.GridHelper(20, 80, 0x8498ab, 0xb2c1cf); grid.position.y = -.018; grid.material.transparent = true; grid.material.opacity = .5; scene.add(grid);
