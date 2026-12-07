@@ -10,7 +10,13 @@ const {Player, orderedClips} = playerCore;
 const {validateGLB} = glbGuard;
 const $ = id => document.getElementById(id);
 const wrap = $('canvas-wrap');
-const descriptions = {Jab: 'Pukulan depan', Cross: 'Pukulan silang', Hook: 'Pukulan kait', FrontKick: 'Tendangan depan'};
+const descriptions = {
+  CombatIdle: 'Kuda-kuda & napas siaga (loop)',
+  JabCross: 'Kombo jab + cross (twist lengan)',
+  RoundhouseKick: 'Tendangan memutar tinggi',
+  HookUppercut: 'Kombo hook + uppercut',
+  Jab: 'Pukulan depan', Cross: 'Pukulan silang', Hook: 'Pukulan kait', FrontKick: 'Tendangan depan'
+};
 const formatInt = value => new Intl.NumberFormat('id-ID').format(value);
 const state = {ready: false, busy: false, locked: false, poseMode: 'rest', fatal: false, error: null, source: 'default', model: null, player: null, dirty: true, rendered: 0, preset: 'threeq', downloads: 0};
 let mocap;
@@ -301,16 +307,17 @@ async function loadBuffer(buffer, name, source) {
     state.source = source; state.error = null; state.ready = true;
     unloadModel(previous);
     $('model-name').textContent = name;
-    $('model-subtitle').textContent = source === 'default' ? 'Rig SF4-66 · 66 tulang · 30.027 triangle' : source === 'demo' ? 'Demo rig25 · Jab → Cross → Hook → FrontKick' : 'GLB lokal · tanpa upload';
+    $('model-subtitle').textContent = source === 'default' ? `Rig SF4-66 · 66 tulang · 30.027 triangle · ${clips.length} klip` : source === 'demo' ? 'Demo rig25 · Jab → Cross → Hook → FrontKick' : 'GLB lokal · tanpa upload';
     $('triangle-count').textContent = formatInt(metadata.triangles);
     $('bone-count').textContent = formatInt(metadata.joints);
     $('clip-count').textContent = `${clips.length} clip`;
     $('asset-status').textContent = 'Siap';
-    $('asset-note').textContent = source === 'default' ? 'Rig SF4-66 (23 badan + 30 jari + 6 twist lengan/paha + 4 weapon socket + 3 kontak/aim, PBR AO aktif), tanpa klip awal. Video mocap otomatis menggerakkan clavicle dan twist bone.' : source === 'demo' ? 'Contoh lama RigNet: 25 tulang dan empat klip. Ini model terpisah, bukan gerakan yang sudah dipindahkan ke rig66.' : 'Model pilihan lo, diproses hanya di browser. Studio tidak mengubah atau menyimpan file sumber.';
+    $('asset-note').textContent = source === 'default' ? 'Rig SF4-66 (23 badan + 30 jari kepalan + 6 twist lengan/paha + 4 weapon socket + 3 kontak/aim, PBR AO aktif) dengan 4 klip contoh gerak 30 fps (CombatIdle, JabCross, RoundhouseKick, HookUppercut). Video mocap tetap bisa ditambah dan diekspor.' : source === 'demo' ? 'Contoh lama RigNet: 25 tulang dan empat klip. Ini model terpisah, bukan gerakan yang sudah dipindahkan ke rig66.' : 'Model pilihan lo, diproses hanya di browser. Studio tidak mengubah atau menyimpan file sumber.';
     $('load-default').hidden = source === 'default';
     $('skeleton').checked = $('wireframe').checked = false;
     buildClipUI();
     mocap?.modelChanged();
+    if (source === 'default' && state.player) state.player.playing = true;
     samplePose();
     fitCamera();
     return true;

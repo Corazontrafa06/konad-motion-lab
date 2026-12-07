@@ -431,6 +431,7 @@ test('SF4-66 real GLB passes validateGLB and drives 2 clavicles + 6 twist bones 
   const meta = validateGLB(ab);
   assert.equal(meta.joints, 66);
   assert.equal(meta.triangles, 30027);
+  assert.deepEqual(meta.clipNames, ['CombatIdle', 'JabCross', 'RoundhouseKick', 'HookUppercut']);
   assert.ok(meta.document.materials[0].occlusionTexture, 'ORM occlusionTexture must be wired');
 
   // Reconstruct the real 66-bone Three.js hierarchy from the GLB document.

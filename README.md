@@ -6,7 +6,7 @@ Situs aktif: https://konad-motion-lab.vercel.app/
 
 ## Fitur
 
-- Model bawaan Konad SF4-66: **66 tulang (23 badan + 30 jari + 6 twist lengan/paha + 4 weapon socket + 3 kontak/aim), 30.027 triangle, PBR AO aktif**, tanpa klip awal. Model baseline 53 tulang tetap disimpan di `assets/Konad-Fighter-Static-53.glb`.
+- Model bawaan Konad SF4-66: **66 tulang (23 badan + 30 jari + 6 twist lengan/paha + 4 weapon socket + 3 kontak/aim), 30.027 triangle, PBR AO aktif**, dilengkapi **4 klip contoh gerak 30 fps** (`CombatIdle`, `JabCross`, `RoundhouseKick`, `HookUppercut`) dengan kepalan tinju penuh dan pijakan lantai terkunci. Model baseline statis 53 tulang tetap disimpan di `assets/Konad-Fighter-Static-53.glb`.
 - Kamera orbit/sentuh, preset depan/samping/belakang/tiga perempat, skeleton, wireframe, grid, dan screenshot.
 - Pemutar klip dengan seek, kecepatan, loop, dan urutan klip.
 - Impor GLB lokal; pilih video lokal → Live mocap atau Bake animasi → export GLB.

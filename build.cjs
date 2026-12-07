@@ -11,7 +11,7 @@ const digest = buffer => crypto.createHash('sha256').update(buffer).digest('hex'
 const staticModel = path.join(base, 'assets/Konad-Fighter-SF4-66.glb');
 const demoModel = path.join(base, 'assets/konad-rignet-demo.glb');
 const model = fs.readFileSync(staticModel), demo = fs.readFileSync(demoModel);
-if (digest(model) !== '05628f74a497f4c289d2b90674cf3948a72f0282e9930a0fbfaa3409c93e2de7') throw new Error('Static source hash mismatch');
+if (digest(model) !== '0a2da572ac2c05c4ce997820ea6ce50b5fb3d09c803e922af1ccaf3e74a99260') throw new Error('Static source hash mismatch');
 if (digest(demo) !== 'b2f85a725990a79efdc12313c7123ae4066dc37b43d471bcd757e359f6c51802') throw new Error('Demo source hash mismatch');
 const result = esbuild.buildSync({entryPoints: [path.join(base, 'src/main.js')], bundle: true, write: false,
   platform: 'browser', format: 'iife', target: ['es2022'], minify: true, legalComments: 'inline',
@@ -53,7 +53,7 @@ const mpLicense = fs.readFileSync(path.join(base, 'reference/mediapipe-LICENSE.t
 emit('LICENSES.txt', 'Three.js r180 — MIT\n' + threeLicense + '\nMediaPipe Tasks Vision 0.10.32 — Apache-2.0\n' + mpLicense +
   '\nMediaPipe pose_landmarker_full model: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task' +
   '\nMediaPipe pose_landmarker_lite model: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task\n');
-const manifest = {schema: 1, build: 'hosted-02', defaultModel: {name: path.basename(staticModel), sha256: digest(model), triangles: 30027, joints: 66, animations: 0},
+const manifest = {schema: 1, build: 'hosted-02', defaultModel: {name: path.basename(staticModel), sha256: digest(model), triangles: 30027, joints: 66, animations: 4, clips: ['CombatIdle', 'JabCross', 'RoundhouseKick', 'HookUppercut']},
   demoModel: {sha256: digest(demo), joints: 25, clips: ['Jab', 'Cross', 'Hook', 'FrontKick']},
   localInputPolicy: 'Local GLB/video stay in-browser. Only the shipped defaults and engine assets are published.', files};
 fs.writeFileSync(path.join(reports, 'build-hosted-02.json'), JSON.stringify(manifest, null, 2) + '\n');
