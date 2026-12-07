@@ -163,7 +163,7 @@ const GUARD = {
   elbowR: [-0.26, 1.13, 0.08], wristR: [-0.14, 1.36, 0.29], handDirR: [0.02, 0.05, 0.14],
   kneeL: [0.14, 0.47, 0.35], ankleL: [0.14, 0.10, 0.27], toeL: [0.14, 0.05, 0.45],
   kneeR: [-0.19, 0.46, -0.14], ankleR: [-0.23, 0.10, -0.33], toeR: [-0.17, 0.05, -0.16],
-  pronationL: 12, pronationR: -12, fistL: 0.85, fistR: 0.88
+  pronationL: 45, pronationR: -45, fistL: 0.92, fistR: 0.94
 };
 
 const CLIPS = [
@@ -203,12 +203,12 @@ const CLIPS = [
         ...GUARD, hipY: 0.82, hipX: 0.02, hipYaw: -32, chestYaw: -40, chestPitch: 11,
         elbowL: [0.25, 1.15, 0.18], wristL: [0.19, 1.36, 0.36], fistL: 1.0, fistR: 1.0
       }},
-      // Lead JAB impact: full reach + 85 deg corkscrew forearm pronation!
+      // Lead JAB impact: crisp full-extension snap + 90 deg corkscrew forearm pronation!
       {t: 0.27, ease: 'smooth', pose: {
-        ...GUARD, hipY: 0.83, hipX: 0.04, hipYaw: -14, chestYaw: -10, chestPitch: 12, headYaw: 2, headPitch: 5,
-        elbowL: [0.14, 1.34, 0.48], wristL: [0.06, 1.38, 0.82], handDirL: [-0.02, 0.0, 0.15],
+        ...GUARD, hipY: 0.83, hipX: 0.04, hipYaw: -14, chestYaw: -8, chestPitch: 12, headYaw: 2, headPitch: 5,
+        elbowL: [0.10, 1.37, 0.50], wristL: [0.03, 1.40, 0.88], handDirL: [-0.02, 0.0, 0.15],
         elbowR: [-0.24, 1.16, 0.12], wristR: [-0.11, 1.39, 0.30],
-        kneeL: [0.14, 0.45, 0.38], pronationL: 85, pronationR: -10, fistL: 1.0, fistR: 1.0
+        kneeL: [0.14, 0.45, 0.38], pronationL: 92, pronationR: -42, fistL: 1.0, fistR: 1.0
       }},
       // Retract jab & load rear Cross hip/shoulder
       {t: 0.42, ease: 'snapOut', pose: {
@@ -309,37 +309,37 @@ const CLIPS = [
       }},
       // Lead HOOK impact: level 90-deg bent elbow sweeping sharply across target!
       {t: 0.36, ease: 'smooth', pose: {
-        ...GUARD, hipY: 0.83, hipX: -0.02, hipYaw: -48, chestYaw: -62, chestPitch: 10, chestRoll: -5,
-        headYaw: 4, headPitch: 5,
+        ...GUARD, hipY: 0.83, hipX: -0.02, hipYaw: -40, chestYaw: -48, chestPitch: 10, chestRoll: -4,
+        headYaw: -4, headPitch: 5,
         elbowL: [0.22, 1.36, 0.42], wristL: [-0.14, 1.39, 0.56], handDirL: [-0.14, 0.0, 0.04],
         elbowR: [-0.26, 1.16, 0.04], wristR: [-0.12, 1.38, 0.24],
-        pronationL: 78, pronationR: -15, fistL: 1.0, fistR: 1.0
+        pronationL: 82, pronationR: -42, fistL: 1.0, fistR: 1.0
       }},
       // Drop knees & coil rear shoulder down for explosive Uppercut
       {t: 0.56, ease: 'snapOut', pose: {
-        ...GUARD, hipY: 0.74, hipX: -0.06, hipYaw: -38, chestYaw: -46, chestPitch: 18, chestRoll: -10,
+        ...GUARD, hipY: 0.74, hipX: -0.06, hipYaw: -34, chestYaw: -42, chestPitch: 16, chestRoll: -8,
         elbowL: [0.22, 1.16, 0.22], wristL: [0.12, 1.36, 0.36],
         elbowR: [-0.26, 0.90, 0.08], wristR: [-0.18, 0.96, 0.34], handDirR: [0.02, 0.08, 0.12],
         kneeL: [0.15, 0.39, 0.40], kneeR: [-0.20, 0.38, -0.12],
-        pronationL: 15, pronationR: 55, fistL: 1.0, fistR: 1.0
+        pronationL: 45, pronationR: 35, fistL: 1.0, fistR: 1.0
       }},
-      // Explosive Rear UPPERCUT impact: legs drive UP, hips pop forward, fist rockets skyward!
+      // Explosive Rear UPPERCUT impact: legs drive UP, hips pop forward, palm-inward fist rockets skyward!
       {t: 0.77, ease: 'linear', pose: {
-        ...GUARD, hipY: 0.90, hipX: 0.04, hipYaw: 28, chestYaw: 42, chestPitch: -4, chestRoll: 8,
-        headYaw: 0, headPitch: -6,
+        ...GUARD, hipY: 0.90, hipX: 0.04, hipYaw: 24, chestYaw: 34, chestPitch: -4, chestRoll: 6,
+        headYaw: 2, headPitch: -5,
         elbowL: [0.26, 1.18, 0.06], wristL: [0.14, 1.40, 0.26],
         elbowR: [-0.08, 1.24, 0.38], wristR: [0.02, 1.62, 0.54], handDirR: [-0.02, 0.14, 0.02],
         kneeL: [0.14, 0.50, 0.34], kneeR: [-0.15, 0.50, -0.08],
-        pronationL: 10, pronationR: 80, fistL: 1.0, fistR: 1.0
+        pronationL: 42, pronationR: 50, fistL: 1.0, fistR: 1.0
       }},
       // Impact hold at peak
       {t: 0.89, ease: 'smooth', pose: {
-        ...GUARD, hipY: 0.89, hipX: 0.03, hipYaw: 24, chestYaw: 38, chestPitch: -2, chestRoll: 6,
-        headYaw: 0, headPitch: -4,
+        ...GUARD, hipY: 0.89, hipX: 0.03, hipYaw: 22, chestYaw: 30, chestPitch: -2, chestRoll: 5,
+        headYaw: 2, headPitch: -4,
         elbowL: [0.26, 1.18, 0.08], wristL: [0.14, 1.40, 0.28],
         elbowR: [-0.09, 1.22, 0.36], wristR: [0.01, 1.58, 0.52], handDirR: [-0.02, 0.14, 0.02],
         kneeL: [0.14, 0.49, 0.34], kneeR: [-0.15, 0.49, -0.09],
-        pronationL: 10, pronationR: 75, fistL: 1.0, fistR: 1.0
+        pronationL: 42, pronationR: 48, fistL: 1.0, fistR: 1.0
       }},
       {t: 1.30, ease: 'smooth', pose: GUARD}
     ]
@@ -362,13 +362,14 @@ function sampleKeyframes(clip, t) {
 }
 
 // Apply anatomical closed-fist curl across all 30 finger bones.
-// Verified from real GLB axes: local +X rotation curls +Y inward toward +Z (palmward).
+// Tuned for fingerless combat gloves: tight compact boxer's fist without tearing
+// pinky/ring palm webbing or sticking thumb out sideways.
 function applyClosedFists(solver, bonesByName, fistL, fistR) {
   const digits = [
-    ['Index',  [72, 86, 58]],
-    ['Middle', [76, 90, 62]],
-    ['Ring',   [78, 92, 64]],
-    ['Pinky',  [80, 90, 62]],
+    ['Index',  [58, 76, 52]],
+    ['Middle', [60, 78, 54]],
+    ['Ring',   [60, 78, 54]],
+    ['Pinky',  [58, 76, 52]],
   ];
   for (const [side, curl] of [['Left', fistL], ['Right', fistR]]) {
     const c = clamp(curl, 0, 1);
@@ -382,12 +383,12 @@ function applyClosedFists(solver, bonesByName, fistL, fistR) {
         bone.updateMatrix();
       }
     }
-    // Thumb wraps cleanly across curled fingers (verified inward: -X curl, -Z left / +Z right)
+    // Thumb opposes across palm (-45, +-55) then curls INWARD (+45, +36) locking onto Index2/Middle2!
     const sign = side === 'Left' ? -1 : 1;
     const thumbSpecs = [
-      [1, -34, 28 * sign],
-      [2, -42, 0],
-      [3, -36, 0]
+      [1, -42, 54 * sign],
+      [2, 44, 0],
+      [3, 36, 0]
     ];
     for (const [j, ax, az] of thumbSpecs) {
       const bone = bonesByName[`${side}HandThumb${j}`];
@@ -400,19 +401,21 @@ function applyClosedFists(solver, bonesByName, fistL, fistR) {
   }
 }
 
-// Apply corkscrew wrist pronation/supination AND drive forearm twist bone cleanly.
+// Lock punching/guard wrists straight in line with the forearm axis (eliminates
+// gooseneck / duck-bill wrist droop!) while applying clean axial pronation/supination
+// distributed 55% onto ForeArmTwist and 45% onto Hand.
 function applyWristPronation(solver, bonesByName, pronL, pronR) {
   for (const [side, angle] of [['Left', pronL], ['Right', pronR]]) {
-    if (Math.abs(angle) < 1e-4) continue;
     const hand = bonesByName[`${side}Hand`];
     const tw = bonesByName[`${side}ForeArmTwist`];
     if (hand) {
+      // Reset wrist to straight rest alignment relative to ForeArm, then apply pure axial roll.
+      const restHand = solver._rest.get(hand).quaternion;
       const qRoll = new THREE.Quaternion().setFromAxisAngle(v(0, 1, 0), angle);
-      hand.quaternion.multiply(qRoll).normalize();
+      hand.quaternion.copy(restHand).multiply(qRoll).normalize();
       hand.updateMatrix();
     }
     if (tw) {
-      // ForeArmTwist carries 55% of wrist pronation smoothly along the forearm.
       const restTw = solver._rest.get(tw).quaternion;
       const qTw = new THREE.Quaternion().setFromAxisAngle(v(0, 1, 0), angle * 0.55);
       tw.quaternion.copy(restTw).multiply(qTw).normalize();

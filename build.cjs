@@ -11,7 +11,7 @@ const digest = buffer => crypto.createHash('sha256').update(buffer).digest('hex'
 const staticModel = path.join(base, 'assets/Konad-Fighter-SF4-66.glb');
 const demoModel = path.join(base, 'assets/konad-rignet-demo.glb');
 const model = fs.readFileSync(staticModel), demo = fs.readFileSync(demoModel);
-if (digest(model) !== '0a2da572ac2c05c4ce997820ea6ce50b5fb3d09c803e922af1ccaf3e74a99260') throw new Error('Static source hash mismatch');
+if (digest(model) !== 'a9a7a9ca27fa2042616b7dd988955ed2222b9d1c101a9ed7db9f5406bd6ca816') throw new Error('Static source hash mismatch');
 if (digest(demo) !== 'b2f85a725990a79efdc12313c7123ae4066dc37b43d471bcd757e359f6c51802') throw new Error('Demo source hash mismatch');
 const result = esbuild.buildSync({entryPoints: [path.join(base, 'src/main.js')], bundle: true, write: false,
   platform: 'browser', format: 'iife', target: ['es2022'], minify: true, legalComments: 'inline',

@@ -207,7 +207,7 @@ export class PoseRetargeter {
       if (!child) {
         // Hands/feet aim only if a real child exists. Never create finger joints.
         const children = bone.children.filter(b => b.isBone && this._rest.has(b));
-        const preferred = key.startsWith('hand') ? /index|middle/i : /toe/i;
+        const preferred = key.startsWith('hand') ? /middle|index/i : /toe/i;
         children.sort((a, b) => Number(preferred.test(b.name)) - Number(preferred.test(a.name)));
         child = children.find(b => direction(this._rest.get(bone).worldPosition, this._rest.get(b).worldPosition));
       }
@@ -448,7 +448,22 @@ export class PoseRetargeter {
       const bone = this._bone(key), target = targets.get(bone);
       // A missing segment keeps its previous absolute orientation; before its first
       // reliable observation it safely inherits its parent's rest-local transform.
-      if (applySmoothedBone(bone, target)) applied = true;
+      if (applySmoothedBone(bone, target)) {
+        applied = true;
+        // Clamp extreme wrist flexion/deviation in video mocap to prevent duck-bill wrist bends
+        // (opt-in via clampWrist, enabled by mocap.js; default false keeps exact aiming tests intact).
+        if (options.clampWrist === true && (key === 'handL' || key === 'handR')) {
+          const restLocal = this._rest.get(bone).quaternion;
+          const angle = restLocal.angleTo(bone.quaternion);
+          const maxBend = 0.45; // ~26 deg max wrist deviation from forearm axis
+          if (angle > maxBend) {
+            bone.quaternion.copy(restLocal).slerp(bone.quaternion, maxBend / angle).normalize();
+            bone.updateMatrix();
+            bone.updateWorldMatrix(false, true);
+            this._smoothed.set(bone, bone.getWorldQuaternion(new THREE.Quaternion()).normalize());
+          }
+        }
+      }
     }
 
     // Drive optional SF4 limb twist bones (smooth forearm pronation + upper-arm/thigh counter-twist).

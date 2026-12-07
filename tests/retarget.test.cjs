@@ -478,4 +478,11 @@ test('SF4-66 real GLB passes validateGLB and drives 2 clavicles + 6 twist bones 
   const cap = solver.capture();
   assert.equal(Object.keys(cap.quaternions).length, 66);
   finiteCapture(solver);
+
+  // clampWrist prevents extreme duck-bill wrist droop from noisy hand landmarks
+  const noisyHand = landmarks({19: [1.2, 1.45, 0]}); // 90 deg downward wrist bend
+  apply(solver, noisyHand, null, {clampWrist: true});
+  const handBone = solver._bone('handL');
+  const wristAngle = solver._rest.get(handBone).quaternion.angleTo(handBone.quaternion);
+  assert.ok(wristAngle <= 0.46, `wrist bend exceeded clamp: ${wristAngle}`);
 });

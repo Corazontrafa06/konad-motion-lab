@@ -403,7 +403,7 @@ export function createMocap({getModel, setLocked, addClip, removeClip, selectCli
     return {smoothing: Number.isFinite(smoothing) ? THREE.MathUtils.clamp(smoothing, 0, .9) : .45,
       mirror: ui.chkMirror.checked, hipDrop: ui.chkHipDrop.checked,
       hipLateral: ui.chkHipLateral.checked, footFloor: ui.chkFootFloor.checked,
-      adaptiveSmoothing: true, minConfidence: .4};
+      adaptiveSmoothing: true, minConfidence: .4, clampWrist: true};
   }
   function detect(op, mediaTime, dt, options) {
     check(op);
