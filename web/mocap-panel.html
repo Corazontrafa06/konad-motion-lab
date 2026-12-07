@@ -1,0 +1,54 @@
+<section id="mocapPanel" class="panel-section mocap-panel" aria-labelledby="mocapTitle">
+  <div class="section-heading"><h2 id="mocapTitle">Video → animasi</h2><span class="mocap-local">LOKAL / CPU</span></div>
+  <p class="small-note mocap-intro">Video lo → MediaPipe Pose → rig → klip GLB. Video tetap di browser. Mesin AI diunduh dari situs ini saat pertama menekan Live / Bake, tanpa akses kamera.</p>
+  <button id="vidDrop" type="button" class="mocap-drop" aria-controls="vidInput">
+    <strong>Pilih / drop video</strong><span>MP4 / WebM yang didukung browser · maks. 200 MB</span>
+  </button>
+  <input id="vidInput" type="file" accept="video/*,.mp4,.webm,.mov,.m4v" hidden>
+  <p id="videoInfo" class="small-note">Belum ada video lokal.</p>
+  <div id="videoBox" class="mocap-video" hidden>
+    <video id="vidEl" controls playsinline muted preload="auto" aria-label="Pratinjau video sumber lokal"></video>
+    <canvas id="vidCanvas" aria-hidden="true"></canvas>
+  </div>
+  <div class="mocap-trim">
+    <label for="trimStart">Mulai (detik)<input id="trimStart" type="number" min="0" max="0" step="0.01" value="0" inputmode="decimal" disabled></label>
+    <label for="trimEnd">Akhir (detik)<input id="trimEnd" type="number" min="0" max="0" step="0.01" value="0" inputmode="decimal" disabled></label>
+  </div>
+  <p id="trimInfo" class="small-note">Pilih interval maksimum 30 detik; bake maksimum 24 fps.</p>
+  <div class="mocap-actions">
+    <button id="btnLive" type="button" class="button outline" aria-pressed="false" disabled>Live mocap</button>
+    <button id="btnBake" type="button" class="button primary" disabled>Bake animasi</button>
+  </div>
+  <div class="mocap-secondary">
+    <button id="btnReset" type="button" class="text-button" disabled>Reset pose rig</button>
+    <button id="btnCancelBake" type="button" class="button mocap-cancel" hidden>Batalkan bake</button>
+  </div>
+  <div id="progWrap" class="mocap-progress" hidden>
+    <div class="mocap-progress-track" role="progressbar" aria-label="Progres bake video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progBar"></div></div>
+    <p id="progText" class="small-note" aria-live="polite">0 frame</p>
+  </div>
+  <div id="aiBadge" class="mocap-ai" role="status">AI Pose: belum diinisialisasi</div>
+  <p id="status" class="mocap-status" role="status" aria-live="polite">Muat rig dan video untuk mulai. AI baru diinisialisasi saat Live / Bake.</p>
+  <div class="mocap-settings">
+    <label class="mocap-label" for="txtClipName">Nama klip baru</label>
+    <input id="txtClipName" class="mocap-text" type="text" value="Video_Combat_01" maxlength="80" autocomplete="off" spellcheck="false">
+    <label class="mocap-label" for="rngSmooth"><span>Smoothing</span><output id="lblSmooth" for="rngSmooth">0.55</output></label>
+    <input id="rngSmooth" type="range" min="0.05" max="0.90" step="0.05" value="0.55">
+    <label class="mocap-label" for="rngFps"><span>FPS bake</span><output id="lblFps" for="rngFps">24 fps</output></label>
+    <input id="rngFps" type="range" min="12" max="24" step="2" value="24">
+    <label class="mocap-check"><input id="chkMirror" type="checkbox"><span>Mirror rig (tukar kiri / kanan)</span></label>
+    <label class="mocap-check"><input id="chkHipDrop" type="checkbox" checked><span>Ikuti turun / naik pinggul</span></label>
+    <p class="small-note">Live dibatasi 12 fps. Video sumber tidak dicerminkan. Deteksi memakai kanvas maksimal 640 × 640; kualitas bergantung visibilitas tubuh. Bukan rig jari, IK, atau foot lock.</p>
+  </div>
+  <div class="mocap-group">
+    <h3>Klip &amp; export</h3>
+    <div id="clipList" class="mocap-clips" aria-label="Semua klip animasi"><p class="small-note">Belum ada klip animasi.</p></div>
+    <button id="btnExport" type="button" class="button outline wide" disabled>Export semua animasi (.GLB)</button>
+    <p class="small-note">Klip lama tetap disertakan. Hasil bake baru ditambahkan jika ≥65% frame layak dan minimal 2 frame berhasil. Celah deteksi menahan pose sebelumnya.</p>
+  </div>
+  <details class="mocap-group mocap-mapping">
+    <summary>Mapping tulang <span>auto + manual</span></summary>
+    <p id="mappingInfo" class="small-note">Muat GLB berkulit (skinned) untuk melihat mapping.</p>
+    <div id="boneMapUI"></div>
+  </details>
+</section>

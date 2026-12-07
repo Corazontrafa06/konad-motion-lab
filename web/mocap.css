@@ -1,0 +1,57 @@
+/* Scoped fragment: append after the studio stylesheet. */
+.mocap-panel{min-width:0;overflow-wrap:anywhere}
+.mocap-panel .section-heading{margin-bottom:8px}
+.mocap-local{color:var(--green,#95d2b5);font-size:9px;letter-spacing:.6px;white-space:nowrap}
+.mocap-intro{margin:0 0 12px}
+.mocap-drop{display:flex;flex-direction:column;justify-content:center;gap:6px;width:100%;min-height:76px;padding:12px 10px;border:1px dashed #647086;border-radius:8px;background:#202b3a;color:var(--text,#f0f4fa);text-align:center}
+.mocap-drop strong{font-size:12px;font-weight:600}
+.mocap-drop span{font-size:10px;line-height:1.5;color:var(--muted,#95a3b7)}
+.mocap-drop.drag{background:#f58a4b15;border-color:var(--accent,#f58a4b)}
+.mocap-video{position:relative;width:100%;aspect-ratio:16 / 9;margin-top:10px;overflow:hidden;border:1px solid var(--line,#303a49);border-radius:7px;background:#000;isolation:isolate}
+/* Container ratio is set to the decoded video's ratio. Both layers fill the
+   identical rectangle: no letterboxed video with a mismatched pose overlay. */
+.mocap-video>video,.mocap-video>canvas{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill}
+.mocap-video>canvas{pointer-events:none;z-index:1}
+.mocap-video[aria-busy="true"]>video{pointer-events:none}
+.mocap-trim{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:12px}
+.mocap-trim label{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:10px;color:var(--muted,#95a3b7)}
+.mocap-trim input,.mocap-text{width:100%;min-width:0;height:34px;padding:6px 8px;border:1px solid #3a4658;border-radius:6px;background:#202b3a;color:var(--text,#f0f4fa);font-size:12px}
+.mocap-trim input{font-variant-numeric:tabular-nums}
+.mocap-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px;margin-top:12px}
+.mocap-actions .button{width:100%;padding:0 7px;gap:4px;font-size:11px}
+.mocap-secondary{display:flex;justify-content:space-between;align-items:center;gap:7px;margin-top:4px;min-height:36px}
+.mocap-secondary .text-button{white-space:normal;text-align:left}
+.mocap-cancel{height:30px;padding:0 9px;background:#ffb0a015;border-color:#b87568;color:#ffb9ac;font-size:10px}
+.mocap-progress{margin:7px 0 10px}
+.mocap-progress-track{height:6px;overflow:hidden;border-radius:4px;background:#323e50}
+#progBar{height:100%;width:0;background:var(--accent,#f58a4b)}
+.mocap-progress .small-note{font-variant-numeric:tabular-nums}
+.mocap-ai{display:inline-block;max-width:100%;padding:5px 7px;border:1px solid #53617a;border-radius:5px;color:#c5d6f1;background:#202b3a;font-size:10px;line-height:1.5}
+.mocap-ai[data-state="ready"]{border-color:#95d2b55c;color:var(--green,#95d2b5)}
+.mocap-ai[data-state="error"],.mocap-status.warn{color:#ffb3a5}
+.mocap-status{font-size:10px;line-height:1.65;color:#c8d4e5;margin:8px 0 0;white-space:pre-line}
+.mocap-settings{border-top:1px solid var(--line,#303a49);padding-top:10px;margin-top:12px}
+.mocap-label{display:flex;align-items:center;justify-content:space-between;gap:7px;margin:10px 0 5px;color:#b9c6d8;font-size:11px}
+.mocap-label:first-child{margin-top:0}
+.mocap-label output{color:var(--accent-light,#ffac74);font-variant-numeric:tabular-nums;font-size:10px}
+.mocap-panel input[type="range"]{width:100%;margin:2px 0 5px;accent-color:var(--accent,#f58a4b);cursor:pointer}
+.mocap-check{display:flex;align-items:flex-start;gap:7px;margin:9px 0;color:#b9c6d8;font-size:11px;line-height:1.5;cursor:pointer}
+.mocap-check input{flex-shrink:0;margin:2px 0 0;accent-color:var(--accent,#f58a4b)}
+.mocap-group{border-top:1px solid var(--line,#303a49);padding-top:14px;margin-top:15px}
+.mocap-group h3{font-size:12px;font-weight:600;margin:0 0 9px}
+.mocap-clips{max-height:205px;overflow:auto;scrollbar-width:thin;margin-bottom:10px}
+.mocap-clip{display:flex;align-items:center;justify-content:space-between;gap:7px;width:100%;padding:8px;margin-bottom:5px;background:#202b3a;border:1px solid var(--line,#303a49);border-radius:6px;text-align:left;min-width:0}
+.mocap-clip[aria-pressed="true"]{border-color:#f58a4b88;background:#f58a4b12}
+.mocap-clip-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;min-width:0}
+.mocap-clip-time{font-size:9px;color:var(--muted,#95a3b7);white-space:nowrap;font-variant-numeric:tabular-nums}
+.mocap-panel #btnExport{height:auto;min-height:39px;padding:9px 10px;font-size:11px;line-height:1.5;justify-content:center}
+.mocap-mapping summary{cursor:pointer;font-size:12px;font-weight:600;line-height:1.6}
+.mocap-mapping summary span{font-weight:400;font-size:9px;color:var(--muted,#95a3b7);margin-left:5px}
+.mocap-mapping #mappingInfo{margin:9px 0 10px}
+.mocap-map-row{display:grid;grid-template-columns:minmax(0,82px) minmax(0,1fr);align-items:center;gap:6px;margin-bottom:6px}
+.mocap-map-row>span{font-size:10px;color:#b9c6d8;line-height:1.4}
+.mocap-map-row select{width:100%;min-width:0;font-size:10px;padding:0 5px;height:30px;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:820px) and (min-width:481px){.sidebar>.mocap-panel{grid-column:1 / -1}.mocap-panel .mocap-video{max-width:500px;margin-left:auto;margin-right:auto}.mocap-clips{max-height:160px}}
+
+/* The mocap panel is first; keep a predictable reading order on narrow screens. */
+@media(max-width:820px){.sidebar{display:flex;flex-direction:column}.sidebar>.panel-section{width:100%;border-right:0;border-bottom:1px solid var(--line)}.sidebar>.panel-section:last-child{border-bottom:0}.mocap-panel .mocap-video{max-width:500px;margin-left:auto;margin-right:auto}}

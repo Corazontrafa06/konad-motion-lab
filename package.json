@@ -1,0 +1,20 @@
+{
+  "name": "konad-motion-lab",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Konad 3D viewer and browser-local body mocap studio, hosted-02 source backup",
+  "license": "UNLICENSED",
+  "engines": { "node": ">=20" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Corazontrafa06/konad-motion-lab.git"
+  },
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "node --test tests/core.test.cjs tests/retarget.test.cjs tests/mocap.test.cjs",
+    "verify:release": "node tools/verify-release.cjs",
+    "start": "node tools/serve.cjs"
+  },
+  "dependencies": { "three": "0.180.0" },
+  "devDependencies": { "esbuild": "0.25.12" }
+}

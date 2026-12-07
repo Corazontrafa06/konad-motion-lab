@@ -1,0 +1,35 @@
+{
+  "status": "passed",
+  "repository": "Corazontrafa06/konad-motion-lab",
+  "visibility_at_pre_push_check": "private",
+  "user_requested_visibility": "public",
+  "unit_tests": {
+    "total": 55,
+    "passed": 55,
+    "failed": 0
+  },
+  "release": {
+    "files": 10,
+    "bytes": 36913084,
+    "byte_identity": "all 10 hosted-02 files match original manifest"
+  },
+  "unmodified_source_files": [
+    "src/glb-guard.cjs",
+    "src/main.js",
+    "src/mocap-core.cjs",
+    "src/mocap.js",
+    "src/player.cjs",
+    "src/retarget.js",
+    "web/index.template.html",
+    "web/mocap-panel.html",
+    "web/mocap.css",
+    "web/style.css"
+  ],
+  "original_files_unchanged": 37,
+  "http_smoke_checks": [
+    "HTTP index bytes and security headers match release",
+    "All 10 release files served with expected length; WASM/JS MIME correct",
+    "Local server rejects POST, traversal, and source/secret paths"
+  ],
+  "scope": "Backup/build parity and local HTTP smoke checks only. No new artistic, physical-device or recorded-motion validation; Vercel deployment unchanged."
+}

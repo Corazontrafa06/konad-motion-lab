@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "build": "hosted-02",
+  "defaultModel": {
+    "name": "Konad-Fighter-Static-53.glb",
+    "sha256": "a0bd618471185175a16ae2035db09e9fcf9e8f9cdafad0e9f0835a81476e1897",
+    "triangles": 30027,
+    "joints": 53,
+    "animations": 0
+  },
+  "demoModel": {
+    "sha256": "b2f85a725990a79efdc12313c7123ae4066dc37b43d471bcd757e359f6c51802",
+    "joints": 25,
+    "clips": [
+      "Jab",
+      "Cross",
+      "Hook",
+      "FrontKick"
+    ]
+  },
+  "localInputPolicy": "Local GLB/video stay in-browser. Only the shipped defaults and engine assets are published.",
+  "files": {
+    "index.html": {
+      "bytes": 4534734,
+      "sha256": "0d6409cf76f6a52c6e43face6ec7a61a7fbc2155a123c530ee3ac6481973039e"
+    },
+    "assets/konad-rignet-demo.glb": {
+      "bytes": 3937608,
+      "sha256": "b2f85a725990a79efdc12313c7123ae4066dc37b43d471bcd757e359f6c51802"
+    },
+    "vendor/mediapipe/vision_bundle.mjs": {
+      "bytes": 137160,
+      "sha256": "de83c48ff329717a27aeb528d5ef5f47f077c628a5302dc483aca5b513e7464b"
+    },
+    "vendor/mediapipe/pose_landmarker_lite.task": {
+      "bytes": 5777746,
+      "sha256": "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"
+    },
+    "vendor/mediapipe/wasm/vision_wasm_internal.js": {
+      "bytes": 204816,
+      "sha256": "6f6b86509cf9e163ea1cfec7edc8cf53732699c04781e4c21c557c1ba402310e"
+    },
+    "vendor/mediapipe/wasm/vision_wasm_internal.wasm": {
+      "bytes": 11453626,
+      "sha256": "cb3ec20026a9aecc2a81a93c25630ceb5389297ddb7a5f0bd61dd09cde606b9b"
+    },
+    "vendor/mediapipe/wasm/vision_wasm_nosimd_internal.js": {
+      "bytes": 204669,
+      "sha256": "9f8fc960e363f0fb2f42f7937b97ae9cf9a5630490f71031fa90caa9bb121938"
+    },
+    "vendor/mediapipe/wasm/vision_wasm_nosimd_internal.wasm": {
+      "bytes": 10647962,
+      "sha256": "924274fcd5ac8985f6570a8573e7971b7bd2d580ba1b8f3beb0ba8f95db6347c"
+    },
+    "vercel.json": {
+      "bytes": 1122,
+      "sha256": "e511cbcbd5b59cde574be54f9d9644ef60186ca42b976720b5a805c64b1f2ef6"
+    },
+    "LICENSES.txt": {
+      "bytes": 13641,
+      "sha256": "86fb9c658cf34bf03ccd9c0515dec476ba65bb56fa9e5d72debac4ea1a55491f"
+    }
+  }
+}

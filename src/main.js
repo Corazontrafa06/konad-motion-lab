@@ -1,0 +1,502 @@
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import playerCore from './player.cjs';
+import glbGuard from './glb-guard.cjs';
+import {PoseRetargeter} from './retarget.js';
+import {createMocap} from './mocap.js';
+
+const {Player, orderedClips} = playerCore;
+const {validateGLB} = glbGuard;
+const $ = id => document.getElementById(id);
+const wrap = $('canvas-wrap');
+const descriptions = {Jab: 'Pukulan depan', Cross: 'Pukulan silang', Hook: 'Pukulan kait', FrontKick: 'Tendangan depan'};
+const formatInt = value => new Intl.NumberFormat('id-ID').format(value);
+const state = {ready: false, busy: false, locked: false, poseMode: 'rest', fatal: false, error: null, source: 'default', model: null, player: null, dirty: true, rendered: 0, preset: 'threeq', downloads: 0};
+let mocap;
+let renderer, scene, camera, controls, ground, grid, contact, activeAction, activeIndex = -1;
+let lastTick = 0, lastDraw = 0;
+const presets = {threeq: [4.2, .8, -4], front: [5, .45, 0], side: [0, .45, -5], back: [-5, .45, 0]};
+const playableIds = ['play', 'restart', 'prev-frame', 'next-frame', 'speed', 'timeline', 'sequence', 'loop', 'clip-select'];
+const limitBytes = 50 * 1024 * 1024;
+let resizeObserver;
+
+function notice(message) {
+  $('notice').textContent = message;
+  $('notice').hidden = !message;
+}
+function setBusy(busy) {
+  state.busy = busy;
+  $('open-file').disabled = busy || state.locked || state.fatal;
+  $('file-input').disabled = busy || state.locked || state.fatal;
+  $('load-default').disabled = busy || state.locked || state.fatal;
+  $('load-demo').disabled = busy || state.locked || state.fatal;
+  $('loading').hidden = !busy;
+  updateUI();
+}
+function fail(error) {
+  state.fatal = true;
+  state.error = error instanceof Error ? error.message : String(error);
+  if (state.player) state.player.playing = false;
+  mocap?.stop();
+  $('loading').hidden = true;
+  $('fatal').hidden = false;
+  $('fatal-text').textContent = state.error;
+  $('asset-status').textContent = 'Tidak tersedia';
+  $('open-file').disabled = $('load-default').disabled = true;
+  updateUI();
+}
+function updateUI() {
+  const p = state.player, enabled = !!p && !state.busy && !state.locked && !state.fatal;
+  for (const id of ['open-file', 'file-input', 'load-default', 'load-demo']) $(id).disabled = state.busy || state.locked || state.fatal;
+  for (const id of playableIds) $(id).disabled = !enabled;
+  $('wireframe').disabled = !state.model || state.fatal || state.busy;
+  $('skeleton').disabled = !state.model?.skinned.length || state.fatal || state.busy;
+  $('screenshot').disabled = !state.ready || state.fatal || state.busy;
+  $('grid').disabled = state.fatal;
+  $('fit-camera').disabled = !state.ready || state.fatal;
+  for (const button of document.querySelectorAll('[data-camera]')) button.disabled = !state.ready || state.fatal;
+  $('render-state').textContent = state.fatal ? 'Tidak tersedia' : state.busy ? 'Memuat' : state.locked ? 'Mocap / export' : p?.playing ? 'Berjalan' : state.poseMode === 'retarget' ? 'Pose video' : p ? 'Dijeda' : 'Statis';
+  $('play-symbol').textContent = p?.playing ? 'Ⅱ' : '▶';
+  $('play-label').textContent = p?.playing ? 'Jeda' : 'Putar';
+  $('play').setAttribute('aria-label', p?.playing ? 'Jeda animasi' : 'Putar animasi');
+  $('play').setAttribute('aria-pressed', String(!!p?.playing));
+  if (p) {
+    const clip = state.model.clips[p.index];
+    $('timeline').max = String(clip.duration);
+    $('timeline').value = String(p.time);
+    $('timeline').setAttribute('aria-valuetext', `${p.time.toFixed(2)} dari ${clip.duration.toFixed(2)} detik`);
+    $('time-readout').value = `${p.time.toFixed(2)} / ${clip.duration.toFixed(2)} s`;
+    $('active-clip').textContent = state.poseMode === 'retarget' ? 'Pose video · pilih klip untuk kembali' : `${clip.name}${p.sequence ? ` · urutan ${p.index + 1}/${state.model.clips.length}` : ''}`;
+    $('clip-select').value = String(p.index);
+    $('speed').value = String(p.speed);
+    $('loop').checked = p.loop;
+    $('sequence').checked = p.sequence;
+    for (const button of $('clip-grid').querySelectorAll('button')) {
+      const selected = state.poseMode === 'clip' && Number(button.dataset.clip) === p.index;
+      button.classList.toggle('selected', selected);
+      button.disabled = !enabled;
+      button.setAttribute('aria-pressed', String(selected));
+    }
+  } else {
+    $('time-readout').value = '0.00 / 0.00 s';
+    $('timeline').value = '0';
+    $('active-clip').textContent = state.model ? 'Model statis · tanpa animasi' : 'Menyiapkan animasi';
+  }
+}
+function changed() { state.dirty = true; updateUI(); }
+function beforePose(mode = 'retarget') {
+  if (!state.model) return 'rest';
+  const previousMode = state.poseMode;
+  if (state.player) state.player.playing = false;
+  state.model.mixer.stopAllAction();
+  state.model.retargeter.restoreRest();
+  activeAction = null; activeIndex = -1;
+  state.poseMode = mode === 'rest' ? 'rest' : 'retarget';
+  changed();
+  return previousMode;
+}
+function preparePlayback() {
+  if (!state.player || state.busy || state.locked || state.fatal) return false;
+  if (state.poseMode !== 'clip') {
+    state.model.mixer.stopAllAction();
+    state.model.retargeter.restoreRest();
+    activeAction = null; activeIndex = -1;
+  }
+  state.poseMode = 'clip';
+  return true;
+}
+function addClip(clip) {
+  const model = state.model;
+  if (!model || !(clip instanceof THREE.AnimationClip) || !clip.tracks.length || !(clip.duration > 0) || model.clips.length >= 128) throw new Error('Klip tidak valid atau batas 128 klip tercapai.');
+  const previous = state.player;
+  model.clips.push(clip);
+  state.player = new Player(model.clips.map(c => ({name: c.name, duration: c.duration})));
+  if (previous) { state.player.speed = previous.speed; state.player.loop = previous.loop; state.player.sequence = previous.sequence; }
+  activeAction = null; activeIndex = -1;
+  buildClipUI();
+  $('clip-count').textContent = `${model.clips.length} clip`;
+  $('model-subtitle').textContent = `${model.metadata.joints} tulang · ${model.clips.length} klip di sesi ini · file sumber tetap utuh`;
+  if (state.source === 'default') $('asset-note').textContent = 'Basis rig53 semula statis. Klip hasil video ditambahkan hanya di sesi ini; export untuk menyimpan. Mocap badan saja, bukan jari, IK, atau foot lock. Mutu deformasi belum tervalidasi.';
+  changed();
+  return model.clips.length - 1;
+}
+function samplePose() {
+  const m = state.model, p = state.player;
+  if (!m || !p || state.poseMode !== 'clip') return;
+  if (activeIndex !== p.index) {
+    m.mixer.stopAllAction(); // Restore bind properties before any different clip.
+    activeIndex = p.index;
+    activeAction = m.mixer.clipAction(m.clips[p.index]);
+  }
+  activeAction.reset();
+  activeAction.setEffectiveWeight(1);
+  activeAction.setEffectiveTimeScale(1);
+  activeAction.setLoop(THREE.LoopOnce, 1);
+  activeAction.clampWhenFinished = true;
+  activeAction.play();
+  m.mixer.setTime(p.time); // Deterministic absolute sample, including seek after an endpoint.
+  m.root.updateMatrixWorld(true);
+  for (const mesh of m.skinned) mesh.skeleton.update();
+}
+function selectClip(index, play = true) {
+  if (!preparePlayback()) return;
+  state.player.select(Number(index), play);
+  samplePose();
+  changed();
+}
+function updateSize() {
+  if (!renderer) return;
+  const width = Math.max(1, wrap.clientWidth), height = Math.max(1, wrap.clientHeight);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(1100000 / (width * height)));
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  state.dirty = true;
+}
+function fitCamera(preset = state.preset) {
+  if (!state.model || state.fatal) return;
+  state.preset = Object.hasOwn(presets, preset) ? preset : 'threeq';
+  const direction = new THREE.Vector3(...presets[state.preset]).normalize();
+  const target = new THREE.Vector3(0, 1.02, 0);
+  const forward = direction.clone().negate();
+  const right = forward.clone().cross(camera.up).normalize();
+  const up = right.clone().cross(forward).normalize();
+  const box = state.model.box;
+  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), tanH = tanV * camera.aspect;
+  let distance = 4.05;
+  for (let k = 0; k < 8; k++) {
+    const v = new THREE.Vector3(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z).sub(target);
+    distance = Math.max(distance, v.dot(direction) + Math.abs(v.dot(right)) * 1.3 / tanH, v.dot(direction) + Math.abs(v.dot(up)) * 1.18 / tanV);
+  }
+  camera.position.copy(target).addScaledVector(direction, distance);
+  controls.target.copy(target);
+  controls.update();
+  controls.saveState();
+  for (const button of document.querySelectorAll('[data-camera]')) button.classList.toggle('selected', button.dataset.camera === state.preset);
+  changed();
+}
+function disposeRoot(root) {
+  if (!root) return;
+  const geometries = new Set(), materials = new Set(), textures = new Set(), images = new Set(), skeletons = new Set();
+  root.traverse(object => {
+    if (object.geometry) geometries.add(object.geometry);
+    for (const material of (Array.isArray(object.material) ? object.material : [object.material])) if (material) materials.add(material);
+    if (object.skeleton) skeletons.add(object.skeleton);
+  });
+  for (const material of materials) for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
+  for (const value of textures) {
+    if (value.source?.data) images.add(value.source.data);
+    value.dispose();
+  }
+  for (const value of geometries) value.dispose();
+  for (const value of materials) value.dispose();
+  for (const value of skeletons) value.dispose();
+  for (const value of images) if (typeof value.close === 'function') value.close();
+}
+function unloadModel(model) {
+  if (!model) return;
+  model.mixer.stopAllAction();
+  model.mixer.uncacheRoot(model.root);
+  scene.remove(model.stage);
+  scene.remove(model.helper);
+  model.helper?.dispose();
+  disposeRoot(model.root);
+}
+function parseModel(buffer) {
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier(url => {
+    if (url.startsWith('blob:') || /^data:image\//i.test(url)) return url;
+    throw new Error('Resource eksternal ditolak. Pilih GLB dengan tekstur tertanam.');
+  });
+  const loader = new GLTFLoader(manager);
+  return new Promise((resolve, reject) => {
+    let finished = false;
+    const timer = setTimeout(() => { finished = true; reject(new Error('Pemuatan melewati 30 detik. Coba GLB yang lebih ringan.')); }, 30000);
+    const success = gltf => {
+      if (finished) { disposeRoot(gltf.scene); return; }
+      finished = true; clearTimeout(timer); resolve(gltf);
+    };
+    const failure = error => {
+      if (finished) return;
+      finished = true; clearTimeout(timer);
+      reject(new Error(error?.message || 'GLB tidak dapat dibaca.'));
+    };
+    try { loader.parse(buffer, '', success, failure); } catch (error) { failure(error); }
+  });
+}
+async function loadBuffer(buffer, name, source) {
+  if (state.busy || state.locked || state.fatal) return false;
+  const wasPlaying = !!state.player?.playing;
+  if (state.player) state.player.playing = false;
+  setBusy(true); notice('');
+  let gltf, candidate;
+  try {
+    const metadata = validateGLB(buffer);
+    $('loading-text').textContent = 'Membaca model dan tekstur…';
+    await new Promise(resolve => setTimeout(resolve, 0));
+    gltf = await parseModel(buffer);
+    if (state.fatal) throw new Error('Konteks 3D tidak tersedia; muat ulang halaman.');
+    const root = gltf.scene;
+    root.updateMatrixWorld(true);
+    const meshes = [], skinned = [];
+    root.traverse(object => {
+      if (!object.isMesh) return;
+      meshes.push(object); object.frustumCulled = false;
+      if (object.isSkinnedMesh) { skinned.push(object); object.skeleton.update(); }
+    });
+    if (!meshes.length) throw new Error('GLB ini tidak memiliki mesh yang dapat ditampilkan.');
+    const bounds = new THREE.Box3().setFromObject(root, true);
+    const size = bounds.getSize(new THREE.Vector3());
+    if (bounds.isEmpty() || ![...bounds.min, ...bounds.max].every(Number.isFinite) || size.y < 1e-5 || size.y > 10000 || size.length() > size.y * 100) throw new Error('Ukuran atau koordinat model tidak valid.');
+    const clips = orderedClips(gltf.animations.filter(clip => clip.duration > 0 && clip.tracks.length));
+    const player = clips.length ? new Player(clips.map(clip => ({name: clip.name, duration: clip.duration}))) : null;
+    const stage = new THREE.Group();
+    const scale = 2 / size.y;
+    const center = bounds.getCenter(new THREE.Vector3());
+    stage.scale.setScalar(scale);
+    stage.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+    stage.add(root); stage.updateMatrixWorld(true);
+    const box = new THREE.Box3(bounds.min.clone().multiplyScalar(scale).add(stage.position), bounds.max.clone().multiplyScalar(scale).add(stage.position));
+    const helper = new THREE.SkeletonHelper(root);
+    helper.material.depthTest = false; helper.material.transparent = true; helper.material.opacity = .9;
+    helper.visible = false; helper.renderOrder = 10;
+    const retargeter = new PoseRetargeter(root);
+    candidate = {root, stage, helper, box, meshes, skinned, clips, mixer: new THREE.AnimationMixer(root), metadata, name, retargeter};
+    // Commit only after full validation/parse. Failed imports leave the previous model usable.
+    const previous = state.model;
+    scene.add(stage, helper);
+    state.model = candidate; state.player = player;
+    state.poseMode = player ? 'clip' : 'rest';
+    activeAction = null; activeIndex = -1;
+    state.source = source; state.error = null; state.ready = true;
+    unloadModel(previous);
+    $('model-name').textContent = name;
+    $('model-subtitle').textContent = source === 'default' ? 'Rig statis · 53 tulang · 30.027 triangle' : source === 'demo' ? 'Demo rig25 · Jab → Cross → Hook → FrontKick' : 'GLB lokal · tanpa upload';
+    $('triangle-count').textContent = formatInt(metadata.triangles);
+    $('bone-count').textContent = formatInt(metadata.joints);
+    $('clip-count').textContent = `${clips.length} clip`;
+    $('asset-status').textContent = 'Siap';
+    $('asset-note').textContent = source === 'default' ? 'Build revisi 53 tulang (23 badan + 30 jari), tanpa klip animasi. Data GLB diperiksa; mutu deformasi belum tervalidasi. Video mocap hanya menggerakkan badan, bukan jari.' : source === 'demo' ? 'Contoh lama RigNet: 25 tulang dan empat klip. Ini model terpisah, bukan gerakan yang sudah dipindahkan ke rig53.' : 'Model pilihan lo, diproses hanya di browser. Studio tidak mengubah atau menyimpan file sumber.';
+    $('load-default').hidden = source === 'default';
+    $('skeleton').checked = $('wireframe').checked = false;
+    buildClipUI();
+    mocap?.modelChanged();
+    samplePose();
+    fitCamera();
+    return true;
+  } catch (error) {
+    if (candidate && candidate !== state.model) unloadModel(candidate);
+    else if (gltf && gltf.scene !== state.model?.root) disposeRoot(gltf.scene);
+    state.error = error?.message || String(error);
+    if (state.player && !state.fatal && !document.hidden) state.player.playing = wasPlaying;
+    if (!state.model) fail(new Error(state.error));
+    else notice(`GLB belum dibuka: ${state.error} Model sebelumnya tetap aktif.`);
+    return false;
+  } finally { setBusy(false); changed(); }
+}
+function decodeDefault() {
+  const base64 = window.__MOTION_ASSET__.data;
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
+}
+function loadDefault() {
+  if (state.busy || state.locked || state.fatal) return Promise.resolve(false);
+  return loadBuffer(decodeDefault(), 'Konad · Fighter Static 53', 'default');
+}
+async function loadDemo() {
+  if (state.busy || state.locked || state.fatal) return false;
+  if (location.protocol === 'file:') { notice('Demo tambahan tersedia dari situs atau server lokal. Model rig53 bawaan tetap bisa dibuka offline.'); return false; }
+  setBusy(true); notice('');
+  let buffer;
+  try {
+    const response = await fetch(new URL('assets/konad-rignet-demo.glb', document.baseURI), {signal: AbortSignal.timeout(30000), credentials: 'omit', redirect: 'error'});
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (Number(response.headers.get('Content-Length')) > limitBytes) throw new Error('File demo melewati batas ukuran.');
+    buffer = await response.arrayBuffer();
+    if (buffer.byteLength > limitBytes) throw new Error('File demo melewati batas ukuran.');
+  } catch (error) { notice(`Demo belum terbuka: ${error?.message || error}`); return false; }
+  finally { setBusy(false); }
+  return loadBuffer(buffer, 'Konad · demo RigNet 25', 'demo');
+}
+async function loadFile(file) {
+  if (!file || state.busy || state.locked || state.fatal) return false;
+  if (!/\.glb$/i.test(file.name) || file.size > limitBytes || file.size < 28) {
+    notice('Pilih file .glb mandiri berukuran maksimum 50 MB.');
+    return false;
+  }
+  try { return await loadBuffer(await file.arrayBuffer(), file.name, 'local'); }
+  catch (error) { notice(`File tidak dapat dibaca: ${error?.message || error}`); return false; }
+}
+function buildClipUI() {
+  const clips = state.model.clips, select = $('clip-select'), group = $('clip-grid');
+  select.replaceChildren(); group.replaceChildren();
+  $('empty-clips').hidden = clips.length > 0;
+  if (!clips.length) {
+    const option = document.createElement('option'); option.textContent = 'Tidak ada AnimationClip'; select.append(option); return;
+  }
+  clips.forEach((clip, index) => {
+    const option = document.createElement('option'); option.value = String(index); option.textContent = `${clip.name} · ${clip.duration.toFixed(2)} s`; select.append(option);
+    if (index >= 12) return; // More clips remain accessible in the select without a huge mobile panel.
+    const button = document.createElement('button'); button.className = 'clip-card'; button.dataset.clip = String(index);
+    const title = document.createElement('strong'); title.textContent = clip.name;
+    const description = document.createElement('span'); description.textContent = descriptions[clip.name] || `${clip.duration.toFixed(2)} detik`;
+    button.append(title, description); button.addEventListener('click', () => selectClip(index)); group.append(button);
+  });
+}
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob), link = document.createElement('a');
+  link.href = url; link.download = name; document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+function screenshot() {
+  if (!state.ready || state.busy || state.fatal) return;
+  samplePose(); renderer.render(scene, camera);
+  renderer.domElement.toBlob(blob => {
+    if (!blob) { notice('Gambar belum dapat disimpan.'); return; }
+    const clip = state.model.clips[state.player?.index || 0]?.name || 'static';
+    const safe = clip.replace(/[^a-z0-9_-]/gi, '-').slice(0, 60);
+    downloadBlob(blob, `Konad-${safe}-${(state.player?.time || 0).toFixed(2)}s.png`);
+    state.downloads++;
+  }, 'image/png');
+}
+function inspect() {
+  const m = state.model;
+  const probes = [], bones = [];
+  if (m) {
+    m.root.updateMatrixWorld(true);
+    for (const mesh of m.skinned) mesh.skeleton.update();
+    for (const mesh of m.meshes.slice(0, 2)) {
+      const count = mesh.geometry.attributes.position.count;
+      for (let j = 0; j < 16; j++) {
+        const v = mesh.getVertexPosition(Math.floor(j * (count - 1) / 15), new THREE.Vector3()).applyMatrix4(mesh.matrixWorld);
+        probes.push(...v.toArray());
+      }
+    }
+    m.root.traverse(object => { if (object.isBone) bones.push({name: object.name, position: object.getWorldPosition(new THREE.Vector3()).toArray()}); });
+  }
+  return {ready: state.ready, busy: state.busy, locked: state.locked, poseMode: state.poseMode, mocap: mocap?.inspect(), fatal: state.fatal, error: state.error, source: state.source,
+    name: m?.name, clips: m?.clips.map(clip => ({name: clip.name, duration: clip.duration})) || [],
+    player: state.player ? {...state.player.snapshot()} : null,
+    triangles: m?.metadata.triangles, joints: m?.metadata.joints, skinnedMeshes: m?.skinned.length || 0,
+    rendered: state.rendered, renderCalls: renderer?.info.render.calls || 0, contextLost: renderer?.getContext().isContextLost() || false,
+    camera: camera ? {position: camera.position.toArray(), target: controls.target.toArray(), preset: state.preset} : null,
+    debug: {grid: grid?.visible, skeleton: m?.helper.visible, wireframe: $('wireframe').checked},
+    probes, bones, downloads: state.downloads, threeRevision: THREE.REVISION,
+    assetHash: state.source === 'default' ? window.__MOTION_ASSET__.sha256 : null};
+}
+function attachEvents() {
+  $('play').addEventListener('click', () => { if (preparePlayback()) { state.player.toggle(); changed(); } });
+  $('restart').addEventListener('click', () => { if (preparePlayback()) { state.player.restart(); samplePose(); changed(); } });
+  $('prev-frame').addEventListener('click', () => { if (preparePlayback()) { state.player.step(-1 / 24); samplePose(); changed(); } });
+  $('next-frame').addEventListener('click', () => { if (preparePlayback()) { state.player.step(1 / 24); samplePose(); changed(); } });
+  $('timeline').addEventListener('input', () => { if (preparePlayback()) { state.player.seek(Number($('timeline').value)); samplePose(); changed(); } });
+  $('clip-select').addEventListener('change', () => selectClip(Number($('clip-select').value)));
+  $('speed').addEventListener('change', () => { if (state.player) { state.player.setSpeed(Number($('speed').value)); changed(); } });
+  $('loop').addEventListener('change', () => { if (state.player) { state.player.loop = $('loop').checked; changed(); } });
+  $('sequence').addEventListener('change', () => { if (state.player) { state.player.sequence = $('sequence').checked; changed(); } });
+  $('grid').addEventListener('change', () => { grid.visible = $('grid').checked; changed(); });
+  $('skeleton').addEventListener('change', () => { if (state.model) { state.model.helper.visible = $('skeleton').checked; changed(); } });
+  $('wireframe').addEventListener('change', () => {
+    for (const mesh of state.model?.meshes || []) for (const material of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) {
+      if ('wireframe' in material) material.wireframe = $('wireframe').checked;
+    }
+    changed();
+  });
+  for (const button of document.querySelectorAll('[data-camera]')) button.addEventListener('click', () => fitCamera(button.dataset.camera));
+  $('fit-camera').addEventListener('click', () => fitCamera());
+  $('open-file').addEventListener('click', () => $('file-input').click());
+  $('file-input').addEventListener('change', () => { const file = $('file-input').files[0]; $('file-input').value = ''; void loadFile(file); });
+  $('load-default').addEventListener('click', () => { void loadDefault(); });
+  $('load-demo').addEventListener('click', () => { void loadDemo(); });
+  document.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); });
+  document.addEventListener('drop', event => {
+    if (!event.dataTransfer?.files.length || event.defaultPrevented || event.target.closest?.('#mocapPanel')) return;
+    event.preventDefault();
+    if (event.dataTransfer.files.length !== 1) { notice('Buka satu file GLB per percobaan.'); return; }
+    void loadFile(event.dataTransfer.files[0]);
+  });
+  $('screenshot').addEventListener('click', screenshot);
+  $('reload').addEventListener('click', () => location.reload());
+  $('fullscreen').addEventListener('click', async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if ($('fullscreen').closest('.viewer').requestFullscreen) await $('fullscreen').closest('.viewer').requestFullscreen();
+      else notice('Layar penuh tidak didukung browser ini.');
+    } catch (_) { notice('Layar penuh belum tersedia.'); }
+  });
+  document.addEventListener('fullscreenchange', () => { $('fullscreen').textContent = document.fullscreenElement ? 'Keluar layar penuh ⤡' : 'Layar penuh ⤢'; updateSize(); });
+  document.addEventListener('visibilitychange', () => { lastTick = 0; if (document.hidden && state.player) { state.player.playing = false; changed(); } });
+  document.addEventListener('keydown', event => {
+    if (/^(INPUT|SELECT|BUTTON|TEXTAREA)$/.test(event.target.tagName) || event.target.isContentEditable || !state.player || state.busy || state.locked || state.fatal) return;
+    if (!['Space', 'ArrowLeft', 'ArrowRight'].includes(event.code) || !preparePlayback()) return;
+    if (event.code === 'Space') { event.preventDefault(); state.player.toggle(); changed(); }
+    else if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') { event.preventDefault(); state.player.step((event.code === 'ArrowLeft' ? -1 : 1) / 24); samplePose(); changed(); }
+  });
+}
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (state.fatal || !renderer || document.hidden) { lastTick = now; return; }
+  const dt = lastTick ? Math.min(.1, Math.max(0, (now - lastTick) / 1000)) : 0;
+  lastTick = now;
+  if (state.player?.playing && state.poseMode === 'clip' && !state.busy && !state.locked) {
+    state.player.advance(dt);
+    state.dirty = true;
+  }
+  const cameraMoved = controls.update();
+  if ((state.dirty || cameraMoved) && now - lastDraw >= 1000 / 30 - .5) {
+    try {
+      if (renderer.getContext().isContextLost()) { fail(new Error('Konteks WebGL terputus. Muat ulang halaman untuk melanjutkan.')); return; }
+      samplePose(); renderer.render(scene, camera);
+      state.rendered++; state.dirty = false; lastDraw = now;
+      updateUI();
+    } catch (error) { fail(error); }
+  }
+}
+async function main() {
+  try {
+    renderer = new THREE.WebGLRenderer({antialias: true, alpha: false, powerPreference: 'low-power'});
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.domElement.setAttribute('aria-label', 'Pratinjau model dan animasi 3D');
+    wrap.prepend(renderer.domElement);
+    renderer.domElement.addEventListener('webglcontextlost', event => { event.preventDefault(); fail(new Error('Konteks WebGL terputus. Muat ulang halaman untuk melanjutkan.')); });
+    renderer.domElement.addEventListener('webglcontextrestored', () => { fail(new Error('Konteks 3D sudah kembali. Muat ulang halaman untuk memulihkan model.')); });
+    scene = new THREE.Scene(); scene.background = new THREE.Color(0xdce5ee); scene.fog = new THREE.Fog(0xdce5ee, 12, 28);
+    camera = new THREE.PerspectiveCamera(38, 1, .05, 60); camera.position.set(2, 1.8, -5);
+    controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true; controls.dampingFactor = .11; controls.minDistance = 1; controls.maxDistance = 18;
+    controls.maxPolarAngle = Math.PI / 2 - .01; controls.minPolarAngle = .12;
+    controls.target.set(0, 1, 0); controls.enablePan = true; controls.screenSpacePanning = true;
+    controls.touches.ONE = THREE.TOUCH.ROTATE; controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+    controls.addEventListener('change', () => { state.dirty = true; });
+    scene.add(new THREE.HemisphereLight(0xf7faff, 0x58697b, 2.3));
+    const key = new THREE.DirectionalLight(0xfff2e2, 3.1); key.position.set(4, 6, -5); scene.add(key);
+    const fill = new THREE.DirectionalLight(0xd9eaff, 1.4); fill.position.set(-3, 2, 4); scene.add(fill);
+    ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), new THREE.MeshStandardMaterial({color: 0xd2dde7, roughness: 1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2}));
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -.02; scene.add(ground);
+    grid = new THREE.GridHelper(20, 80, 0x8498ab, 0xb2c1cf); grid.position.y = -.018; grid.material.transparent = true; grid.material.opacity = .5; scene.add(grid);
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const ctx = c.getContext('2d'), gradient = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
+    gradient.addColorStop(0, 'rgba(36,53,70,.26)'); gradient.addColorStop(1, 'rgba(36,53,70,0)'); ctx.fillStyle = gradient; ctx.fillRect(0, 0, 128, 128);
+    const contactTexture = new THREE.CanvasTexture(c);
+    contact = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1), new THREE.MeshBasicMaterial({map: contactTexture, transparent: true, depthWrite: false}));
+    contact.rotation.x = -Math.PI / 2; contact.position.y = -.014; scene.add(contact);
+    resizeObserver = new ResizeObserver(() => { updateSize(); }); resizeObserver.observe(wrap); updateSize();
+    mocap = createMocap({getModel: () => state.fatal ? null : state.model, beforePose,
+      afterPose(mode) { state.poseMode = mode === 'clip' && state.player ? 'clip' : mode === 'retarget' ? 'retarget' : 'rest'; activeAction = null; activeIndex = -1; changed(); },
+      setLocked(locked) { state.locked = Boolean(locked); changed(); },
+      addClip, selectClip, invalidate: changed, download: downloadBlob, notice});
+    attachEvents();
+    window.MotionLab = {inspect, select: selectClip,
+      seek(time) { if (preparePlayback()) { state.player.seek(time); samplePose(); changed(); } },
+      loadDefault};
+    requestAnimationFrame(tick);
+    await loadDefault();
+  } catch (error) { fail(new Error(`WebGL belum dapat dijalankan. ${error?.message || error}`)); }
+}
+void main();

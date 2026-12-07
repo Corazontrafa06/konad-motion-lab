@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob: data:; media-src blob:; worker-src 'self' blob:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Studio 3D Konad: inspeksi rig 53 tulang, coba animasi, video mocap lokal, bake dan export GLB. Video tetap di browser.">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%23f58a4b'/%3E%3Ctext x='24' y='35' text-anchor='middle' font-size='34' font-family='sans-serif' font-weight='900' fill='%2317202c'%3EK%3C/text%3E%3C/svg%3E">
+<title>Konad · Motion Lab</title>
+<style>/*__STYLES__*/</style>
+</head>
+<body>
+<header class="header">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">K</span><div><span class="eyebrow">KONAD / STUDIO 3D</span><h1>Motion Lab<span class="version">02</span></h1></div></div>
+  <div class="header-actions"><span class="local-badge"><i></i> Lokal, tanpa upload</span><button id="load-default" class="button subtle" hidden>Konad bawaan</button><button id="open-file" class="button primary">Buka GLB <span aria-hidden="true">↗</span></button><input id="file-input" type="file" accept=".glb,model/gltf-binary" hidden></div>
+</header>
+<main class="workspace">
+  <section class="viewer" aria-label="Studio pratinjau 3D">
+    <div class="view-bar"><div><span class="live-dot"></span><span id="view-label">PRATINJAU 3D</span><span id="render-state" class="muted">Memuat</span></div><button id="fullscreen" class="text-button" title="Tampilkan studio layar penuh">Layar penuh ⤢</button></div>
+    <div id="canvas-wrap" class="canvas-wrap" tabindex="0" aria-label="Model 3D. Seret untuk memutar kamera. Cubit atau scroll untuk zoom.">
+      <div class="stage-heading"><span id="model-name">Konad · Fighter Static 53</span><span id="model-subtitle">Rig statis · 53 tulang · 30.027 triangle</span></div>
+      <div id="loading" class="loading"><div class="spinner"></div><span id="loading-text">Menyiapkan studio 3D…</span></div>
+      <div id="fatal" class="fatal" role="alert" hidden><strong>Studio 3D tidak tersedia</strong><p id="fatal-text"></p><button id="reload" class="button primary">Muat ulang halaman</button></div>
+      <div id="notice" class="notice" role="status" hidden></div>
+      <div class="stage-hint" aria-hidden="true"><span>Seret untuk putar</span><span>2 jari / scroll untuk zoom</span></div>
+    </div>
+    <nav class="camera-bar" aria-label="Sudut kamera"><span class="eyebrow">KAMERA</span><div class="camera-presets"><button data-camera="threeq" class="chip selected">3/4</button><button data-camera="front" class="chip">Depan</button><button data-camera="side" class="chip">Samping</button><button data-camera="back" class="chip">Belakang</button></div><button id="fit-camera" class="text-button" title="Kembalikan framing kamera">Pas kamera <span aria-hidden="true">⌖</span></button></nav>
+    <div class="playback">
+      <div class="transport"><button id="play" class="button play" disabled><span id="play-symbol" aria-hidden="true">▶</span><span id="play-label">Putar</span></button><button id="restart" class="icon-button" aria-label="Kembali ke awal" title="Kembali ke awal" disabled>↺</button><div class="frame-controls"><button id="prev-frame" class="icon-button" aria-label="Mundur satu frame (24 fps)" title="Mundur 1 frame" disabled>‹|</button><button id="next-frame" class="icon-button" aria-label="Maju satu frame (24 fps)" title="Maju 1 frame" disabled>|›</button></div><output id="time-readout" class="time-readout">0.00 / 0.00 s</output><label class="speed-label">Kecepatan<select id="speed" aria-label="Kecepatan animasi" disabled><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="1.5">1,5×</option><option value="2">2×</option></select></label></div>
+      <input id="timeline" type="range" min="0" max="3" step="0.001" value="0" aria-label="Timeline animasi dalam detik" disabled>
+      <div class="timeline-foot"><span id="active-clip">Menyiapkan animasi</span><span>Spasi: play / pause · ← →: 1 frame</span></div>
+    </div>
+  </section>
+  <aside class="sidebar" aria-label="Pengaturan animasi">
+    <!--__MOCAP_PANEL__-->
+    <section class="panel-section"><div class="section-heading"><h2>Gerakan</h2><span id="clip-count" class="count-badge">—</span></div><label class="sr-only" for="clip-select">Pilih gerakan</label><select id="clip-select" class="clip-select" disabled><option>Memuat…</option></select><div id="clip-grid" class="clip-grid"></div><p id="empty-clips" class="small-note" hidden>Rig ini statis. Pilih video di atas lalu Live / Bake untuk menggerakkannya, atau buka GLB yang sudah beranimasi.</p><label class="toggle-row"><span>Putar semua gerakan</span><input id="sequence" type="checkbox" disabled><span class="switch" aria-hidden="true"></span></label><label class="toggle-row"><span>Ulangi animasi</span><input id="loop" type="checkbox" checked disabled><span class="switch" aria-hidden="true"></span></label></section>
+    <section class="panel-section"><div class="section-heading"><h2>Inspeksi</h2><span class="eyebrow">VIEW</span></div><label class="toggle-row"><span>Grid lantai</span><input id="grid" type="checkbox" checked><span class="switch" aria-hidden="true"></span></label><label class="toggle-row"><span>Skeleton</span><input id="skeleton" type="checkbox" disabled><span class="switch" aria-hidden="true"></span></label><label class="toggle-row"><span>Wireframe</span><input id="wireframe" type="checkbox" disabled><span class="switch" aria-hidden="true"></span></label><button id="screenshot" class="button outline wide" disabled>Simpan gambar <span aria-hidden="true">↓</span></button></section>
+    <section class="panel-section asset-info"><div class="section-heading"><h2>Model aktif</h2><span id="asset-status" class="asset-status">Memuat</span></div><dl class="stats"><div><dt>Triangle</dt><dd id="triangle-count">—</dd></div><div><dt>Tulang</dt><dd id="bone-count">—</dd></div></dl><p id="asset-note" class="small-note">Rig revisi 53 tulang, tanpa animasi. Pemeriksaan data lulus; mutu deformasi belum tervalidasi. Video mocap tidak menangkap gerak jari.</p><button id="load-demo" class="button outline wide">Demo 4 gerakan · rig25</button><p class="small-note">Membuka model lama yang berbeda, bukan mengubah rig53.</p><div class="local-note"><strong>File pilihan lo tetap di perangkat.</strong><p>Buka atau seret GLB mandiri ke studio. Maksimum 50 MB / 300 ribu triangle; tanpa Draco, meshopt, atau KTX2. Tidak ada file yang diunggah.</p></div></section>
+  </aside>
+</main>
+<noscript>Aktifkan JavaScript untuk menampilkan studio 3D.</noscript>
+<script>/*__ASSET__*/</script>
+<script>/*__APP__*/</script>
+</body>
+</html>
