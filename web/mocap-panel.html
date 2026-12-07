@@ -14,7 +14,7 @@
     <label for="trimStart">Mulai (detik)<input id="trimStart" type="number" min="0" max="0" step="0.01" value="0" inputmode="decimal" disabled></label>
     <label for="trimEnd">Akhir (detik)<input id="trimEnd" type="number" min="0" max="0" step="0.01" value="0" inputmode="decimal" disabled></label>
   </div>
-  <p id="trimInfo" class="small-note">Pilih interval maksimum 30 detik; bake maksimum 24 fps.</p>
+  <p id="trimInfo" class="small-note">Pilih interval maksimum 30 detik; bake 12–30 fps.</p>
   <div class="mocap-actions">
     <button id="btnLive" type="button" class="button outline" aria-pressed="false" disabled>Live mocap</button>
     <button id="btnBake" type="button" class="button primary" disabled>Bake animasi</button>
@@ -30,21 +30,28 @@
   <div id="aiBadge" class="mocap-ai" role="status">AI Pose: belum diinisialisasi</div>
   <p id="status" class="mocap-status" role="status" aria-live="polite">Muat rig dan video untuk mulai. AI baru diinisialisasi saat Live / Bake.</p>
   <div class="mocap-settings">
+    <label class="mocap-label" for="selModel">Model AI Pose</label>
+    <select id="selModel" class="mocap-text">
+      <option value="full" selected>Akurat (Pose Full · 9 MB)</option>
+      <option value="lite">Cepat (Pose Lite · 5,6 MB)</option>
+    </select>
     <label class="mocap-label" for="txtClipName">Nama klip baru</label>
     <input id="txtClipName" class="mocap-text" type="text" value="Video_Combat_01" maxlength="80" autocomplete="off" spellcheck="false">
-    <label class="mocap-label" for="rngSmooth"><span>Smoothing</span><output id="lblSmooth" for="rngSmooth">0.55</output></label>
-    <input id="rngSmooth" type="range" min="0.05" max="0.90" step="0.05" value="0.55">
+    <label class="mocap-label" for="rngSmooth"><span>Smoothing adaptif</span><output id="lblSmooth" for="rngSmooth">0.45</output></label>
+    <input id="rngSmooth" type="range" min="0.00" max="0.90" step="0.05" value="0.45">
     <label class="mocap-label" for="rngFps"><span>FPS bake</span><output id="lblFps" for="rngFps">24 fps</output></label>
-    <input id="rngFps" type="range" min="12" max="24" step="2" value="24">
+    <input id="rngFps" type="range" min="12" max="30" step="2" value="24">
     <label class="mocap-check"><input id="chkMirror" type="checkbox"><span>Mirror rig (tukar kiri / kanan)</span></label>
     <label class="mocap-check"><input id="chkHipDrop" type="checkbox" checked><span>Ikuti turun / naik pinggul</span></label>
-    <p class="small-note">Live dibatasi 12 fps. Video sumber tidak dicerminkan. Deteksi memakai kanvas maksimal 640 × 640; kualitas bergantung visibilitas tubuh. Bukan rig jari, IK, atau foot lock.</p>
+    <label class="mocap-check"><input id="chkHipLateral" type="checkbox" checked><span>Ikuti geser pinggul kiri / kanan</span></label>
+    <label class="mocap-check"><input id="chkFootFloor" type="checkbox" checked><span>Jaga kaki tidak tembus lantai</span></label>
+    <p class="small-note">Live dibatasi 15 fps (smoothing &amp; opsi bisa diubah langsung saat live). Deteksi memakai kanvas maksimal 640 × 640 dengan twist siku/lutut, orientasi kepala 3-DOF, dan interpolasi celah frame. Bukan rig jari atau root travel penuh.</p>
   </div>
   <div class="mocap-group">
     <h3>Klip &amp; export</h3>
     <div id="clipList" class="mocap-clips" aria-label="Semua klip animasi"><p class="small-note">Belum ada klip animasi.</p></div>
     <button id="btnExport" type="button" class="button outline wide" disabled>Export semua animasi (.GLB)</button>
-    <p class="small-note">Klip lama tetap disertakan. Hasil bake baru ditambahkan jika ≥65% frame layak dan minimal 2 frame berhasil. Celah deteksi menahan pose sebelumnya.</p>
+    <p class="small-note">Klip lama tetap disertakan. Hasil bake baru ditambahkan jika ≥65% frame layak dan minimal 2 frame berhasil. Celah deteksi di tengah diinterpolasi halus.</p>
   </div>
   <details class="mocap-group mocap-mapping">
     <summary>Mapping tulang <span>auto + manual</span></summary>

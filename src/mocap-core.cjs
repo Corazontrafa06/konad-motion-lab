@@ -2,7 +2,7 @@
 
 // No DOM, network, Three singleton, file I/O or model mutation in this module.
 const LIMITS = Object.freeze({videoBytes: 200 * 1024 * 1024, trimSeconds: 30,
-  minFps: 12, maxFps: 24, samples: 721, canvasSide: 640, liveFps: 12,
+  minFps: 12, maxFps: 30, samples: 901, canvasSide: 640, liveFps: 15,
   maxDt: .25, coverage: .65});
 const MAX_FLOAT32 = 3.4028234663852886e38;
 const own = (object, key) => object != null && Object.hasOwn(object, key);
@@ -25,6 +25,26 @@ function quaternion(value) {
   const length = Math.hypot(...q);
   if (!Number.isFinite(length) || length < 1e-12) throw new RangeError('Invalid quaternion length');
   return q.map(n => n / length);
+}
+function slerpQuat(a, b, t) {
+  let bx = b[0], by = b[1], bz = b[2], bw = b[3];
+  let dot = a[0] * bx + a[1] * by + a[2] * bz + a[3] * bw;
+  if (dot < 0) { dot = -dot; bx = -bx; by = -by; bz = -bz; bw = -bw; }
+  if (dot > 0.9995) {
+    const q = [a[0] + (bx - a[0]) * t, a[1] + (by - a[1]) * t, a[2] + (bz - a[2]) * t, a[3] + (bw - a[3]) * t];
+    const len = Math.hypot(...q) || 1;
+    return q.map(n => n / len);
+  }
+  const theta0 = Math.acos(Math.min(1, Math.max(-1, dot)));
+  const sin0 = Math.sin(theta0);
+  const w0 = Math.sin((1 - t) * theta0) / sin0;
+  const w1 = Math.sin(t * theta0) / sin0;
+  const q = [a[0] * w0 + bx * w1, a[1] * w0 + by * w1, a[2] * w0 + bz * w1, a[3] * w0 + bw * w1];
+  const len = Math.hypot(...q) || 1;
+  return q.map(n => n / len);
+}
+function lerpVec3(a, b, t) {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 
 function validateVideoFile(file) {
@@ -50,7 +70,7 @@ function samplingPlan(duration, start, end, fps) {
   number(duration, 'duration'); number(start, 'trim start'); number(end, 'trim end'); number(fps, 'fps');
   if (duration <= 0 || start < 0 || end > duration || end <= start) throw new RangeError('Trim harus berada di dalam durasi video dan akhir > mulai.');
   if (end - start > LIMITS.trimSeconds) throw new RangeError('Interval trim maksimum 30 detik.');
-  if (!Number.isInteger(fps) || fps < LIMITS.minFps || fps > LIMITS.maxFps) throw new RangeError('FPS bake harus 12–24.');
+  if (!Number.isInteger(fps) || fps < LIMITS.minFps || fps > LIMITS.maxFps) throw new RangeError(`FPS bake harus ${LIMITS.minFps}–${LIMITS.maxFps}.`);
   const length = end - start;
   // Fixed-rate interior, exact endpoint, no cumulative floating-point addition.
   const times = [0];
@@ -113,11 +133,12 @@ function boneOptions(bones) {
 }
 
 /** Frames are captures of LOCAL rest-based transforms, NOT world quaternions.
- * Null frames hold the last pose; initial gaps use captured rest, not a future
- * observation. UUID bindings avoid reserved characters AND non-bone name clashes.
- * Calling code constructs Three tracks; every actual bone gets a quaternion track.
+ * When interpolateGaps is true, interior null gaps are SLERP/LERP interpolated
+ * between adjacent valid frames; otherwise null frames hold the last pose.
+ * Initial gaps always use captured rest; trailing gaps hold the last valid pose.
+ * UUID bindings avoid reserved characters AND non-bone name clashes.
  */
-function buildClipData({times, frames, rest, bones, hip}) {
+function buildClipData({times, frames, rest, bones, hip, interpolateGaps = false}) {
   if (!Array.isArray(times) || times.length < 2 || times.length > LIMITS.samples
     || !Array.isArray(frames) || frames.length !== times.length) throw new RangeError('Invalid sample arrays');
   const outputTimes = times.map(t => float32(t, 'sample time'));
@@ -144,14 +165,41 @@ function buildClipData({times, frames, rest, bones, hip}) {
     if (!own(pose.positions, hip)) throw new TypeError('Capture is missing hip position');
     return {qs, hip: vector(pose.positions[hip], 3, 'hip position')};
   };
-  let previous = validate(rest);
+  const restPose = validate(rest);
+  const validated = frames.map(frame => frame == null ? null : validate(frame));
+  let detected = 0;
+  for (const v of validated) if (v != null) detected++;
+  const quality = coverage(frames.length, detected);
+  if (!quality.accepted) throw new RangeError(`Bake ditolak: ${detected}/${frames.length} frame berhasil; perlu ≥65% dan minimal 2.`);
+
+  // Precompute next valid index for interior gap interpolation.
+  const nextValid = new Array(validated.length).fill(-1);
+  let nextIdx = -1;
+  for (let i = validated.length - 1; i >= 0; i--) {
+    if (validated[i] != null) nextIdx = i;
+    nextValid[i] = nextIdx;
+  }
+
+  let previous = restPose;
+  let lastValidIdx = -1;
   const rows = bones.map(b => ({name: `${b.binding}.quaternion`, type: 'quaternion', times: outputTimes.slice(), values: []}));
   const hipBinding = bones.find(b => b.name === hip).binding;
   const position = {name: `${hipBinding}.position`, type: 'vector', times: outputTimes.slice(), values: []};
-  let detected = 0;
-  for (const frame of frames) {
-    const current = frame == null ? previous : validate(frame);
-    if (frame != null) detected++;
+  for (let i = 0; i < validated.length; i++) {
+    let current;
+    if (validated[i] != null) {
+      current = validated[i];
+      lastValidIdx = i;
+    } else if (interpolateGaps && lastValidIdx >= 0 && nextValid[i] > i) {
+      const a = validated[lastValidIdx], b = validated[nextValid[i]];
+      const span = outputTimes[nextValid[i]] - outputTimes[lastValidIdx];
+      const t = span > 0 ? (outputTimes[i] - outputTimes[lastValidIdx]) / span : 0;
+      const qs = new Map();
+      for (const {name} of bones) qs.set(name, slerpQuat(a.qs.get(name), b.qs.get(name), t));
+      current = {qs, hip: lerpVec3(a.hip, b.hip, t)};
+    } else {
+      current = previous;
+    }
     bones.forEach(({name}, index) => {
       const q = current.qs.get(name).slice(), prior = previous.qs.get(name);
       if (q.reduce((sum, n, k) => sum + n * prior[k], 0) < 0) for (let k = 0; k < 4; k++) q[k] = -q[k];
@@ -161,8 +209,6 @@ function buildClipData({times, frames, rest, bones, hip}) {
     position.values.push(...current.hip);
     previous = current;
   }
-  const quality = coverage(frames.length, detected);
-  if (!quality.accepted) throw new RangeError(`Bake ditolak: ${detected}/${frames.length} frame berhasil; perlu ≥65% dan minimal 2.`);
   return {duration: outputTimes.at(-1), tracks: [...rows, position], ...quality};
 }
 

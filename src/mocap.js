@@ -6,8 +6,12 @@ const {LIMITS, validateVideoFile, validateMetadata, canvasSize, samplingPlan, cl
   TimestampClock, uniqueClipName, clipRows, boneOptions, buildClipData} = core;
 const IDS = ['mocapPanel', 'mocapTitle', 'vidDrop', 'vidInput', 'videoInfo', 'videoBox', 'vidEl', 'vidCanvas',
   'trimStart', 'trimEnd', 'trimInfo', 'btnLive', 'btnBake', 'btnReset', 'btnCancelBake', 'progWrap', 'progBar',
-  'progText', 'aiBadge', 'status', 'txtClipName', 'rngSmooth', 'lblSmooth', 'rngFps', 'lblFps', 'chkMirror',
-  'chkHipDrop', 'clipList', 'btnExport', 'mappingInfo', 'boneMapUI'];
+  'progText', 'aiBadge', 'status', 'selModel', 'txtClipName', 'rngSmooth', 'lblSmooth', 'rngFps', 'lblFps', 'chkMirror',
+  'chkHipDrop', 'chkHipLateral', 'chkFootFloor', 'clipList', 'btnExport', 'mappingInfo', 'boneMapUI'];
+const POSE_MODELS = {
+  full: {label: 'Full', asset: 'vendor/mediapipe/pose_landmarker_full.task'},
+  lite: {label: 'Lite', asset: 'vendor/mediapipe/pose_landmarker_lite.task'}
+};
 const CONNECTIONS = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24],
   [23, 25], [25, 27], [27, 31], [24, 26], [26, 28], [28, 32]];
 const abortError = () => Object.assign(new Error('Pemrosesan dibatalkan.'), {name: 'AbortError'});
@@ -53,12 +57,39 @@ function mediaWait(video, events, ready, begin, signal, timeout = 12000) {
   });
 }
 function seekFrame(video, time, duration, signal) {
-  // Some decoders expose no frame at EXACT duration. The endpoint track still
-  // has the exact trim duration, sampling the last decodable instant instead.
+  // Some decoders expose no frame at EXACT duration, and mobile browsers often
+  // snap currentTime to the nearest frame boundary (>2ms). Wait for an actual
+  // seeked event when seeking, then accept once readyState >= 2 and !seeking.
   const target = Math.min(time, Math.max(0, duration - Math.min(.001, duration / 2)));
-  return mediaWait(video, ['seeked', 'loadeddata', 'canplay', 'timeupdate'],
-    () => !video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - target) <= .002,
-    () => { if (video.seeking || Math.abs(video.currentTime - target) > .000001) video.currentTime = target; }, signal);
+  const alreadyThere = !video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - target) <= .0005;
+  if (alreadyThere) return Promise.resolve();
+  let seekCompleted = false;
+  return new Promise((resolve, reject) => {
+    let done = false, timer;
+    const cleanup = () => {
+      clearTimeout(timer);
+      video.removeEventListener('seeked', onSeeked);
+      for (const ev of ['loadeddata', 'canplay', 'timeupdate']) video.removeEventListener(ev, check);
+      video.removeEventListener('error', fail);
+      signal.removeEventListener('abort', abort);
+    };
+    const finish = error => { if (done) return; done = true; cleanup(); error ? reject(error) : resolve(); };
+    const check = () => {
+      try {
+        if (!video.seeking && video.readyState >= 2 && (seekCompleted || Math.abs(video.currentTime - target) <= .002)) finish();
+      } catch (error) { finish(error); }
+    };
+    const onSeeked = () => { seekCompleted = true; check(); };
+    const fail = () => finish(new Error(`Video tidak dapat didekode${video.error?.code ? ` (kode ${video.error.code})` : ''}. Coba MP4 H.264 / WebM.`));
+    const abort = () => finish(abortError());
+    if (signal.aborted) { abort(); return; }
+    video.addEventListener('seeked', onSeeked);
+    for (const ev of ['loadeddata', 'canplay', 'timeupdate']) video.addEventListener(ev, check);
+    video.addEventListener('error', fail);
+    signal.addEventListener('abort', abort, {once: true});
+    timer = setTimeout(() => finish(new Error('Menunggu frame video melewati batas waktu.')), 12000);
+    try { video.currentTime = target; check(); } catch (error) { finish(error); }
+  });
 }
 function yieldTurn(signal) {
   return new Promise((resolve, reject) => {
@@ -125,7 +156,7 @@ function restoreModel(model, snapshot) {
  * addClip appends atomically and returns its new index; selectClip is called
  * only AFTER unlock. No model, geometry, texture or skeleton is ever disposed.
  */
-export function createMocap({getModel, setLocked, addClip, selectClip, invalidate, beforePose, afterPose, download, notice}) {
+export function createMocap({getModel, setLocked, addClip, removeClip, selectClip, invalidate, beforePose, afterPose, download, notice}) {
   for (const [name, callback] of Object.entries({getModel, setLocked, addClip, selectClip, invalidate, beforePose, afterPose, download, notice})) {
     if (typeof callback !== 'function') throw new TypeError(`createMocap requires ${name}()`);
   }
@@ -136,7 +167,7 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
   }));
   const inference = document.createElement('canvas');
   let inferenceContext = null, overlayContext = null;
-  let source = null, operation = null, epoch = 0, locked = false, engine = null, engineWork = null;
+  let source = null, operation = null, epoch = 0, locked = false, engine = null, engineModel = null, engineWork = null;
   let engineState = 'idle', clock = new TimestampClock(), lastError = null, lastBake = null, lastLive = null, selected = -1;
   let videoEventsOff = () => {};
   const mappingSelects = new Map();
@@ -159,9 +190,11 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
       && (op.kind === 'load' || model() === op.model);
   }
   function check(op) { if (!isCurrent(op)) throw abortError(); }
+  const selectedModelKey = () => Object.hasOwn(POSE_MODELS, ui.selModel.value) ? ui.selModel.value : 'full';
   function badge() {
     const labels = {idle: 'belum diinisialisasi', loading: 'memuat aset lokal…', ready: 'siap', error: 'gagal; coba lagi', stopped: 'dihentikan'};
-    ui.aiBadge.textContent = `AI Pose: ${labels[engineState]} · CPU · aset situs ini`;
+    const tier = POSE_MODELS[engineModel || selectedModelKey()].label;
+    ui.aiBadge.textContent = `AI Pose (${tier}): ${labels[engineState]} · CPU · aset situs ini`;
     ui.aiBadge.dataset.state = engineState;
   }
   function refresh() {
@@ -169,11 +202,13 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
     let valid = false;
     try {
       const p = plan(); valid = true;
-      ui.trimInfo.textContent = `${p.duration.toFixed(2)} s · ${p.count} sampel @ ${p.fps} fps · maksimum 30 s / 721 sampel.`;
-    } catch (error) { ui.trimInfo.textContent = source ? message(error) : 'Pilih interval maksimum 30 detik; bake 12–24 fps.'; }
+      ui.trimInfo.textContent = `${p.duration.toFixed(2)} s · ${p.count} sampel @ ${p.fps} fps · maksimum 30 s / ${LIMITS.samples} sampel.`;
+    } catch (error) { ui.trimInfo.textContent = source ? message(error) : `Pilih interval maksimum 30 detik; bake ${LIMITS.minFps}–${LIMITS.maxFps} fps.`; }
+    const isLive = operation?.kind === 'live';
     ui.vidDrop.disabled = ui.vidInput.disabled = active;
     ui.trimStart.disabled = ui.trimEnd.disabled = active || !source;
-    for (const key of ['txtClipName', 'rngSmooth', 'rngFps', 'chkMirror', 'chkHipDrop']) ui[key].disabled = active;
+    for (const key of ['selModel', 'txtClipName', 'rngFps']) ui[key].disabled = active;
+    for (const key of ['rngSmooth', 'chkMirror', 'chkHipDrop', 'chkHipLateral', 'chkFootFloor']) ui[key].disabled = active && !isLive;
     for (const select of mappingSelects.values()) select.disabled = active;
     for (const button of ui.clipList.querySelectorAll('button')) button.disabled = active;
     ui.btnLive.disabled = operation?.kind === 'live' ? false : active || !ready || !valid;
@@ -201,11 +236,19 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
       ui.clipList.append(note);
     }
     for (const row of rows) {
+      const wrapRow = document.createElement('div'); wrapRow.className = 'mocap-clip-row';
       const button = document.createElement('button'); button.type = 'button'; button.className = 'mocap-clip';
       button.dataset.clip = String(row.index); button.setAttribute('aria-pressed', String(row.index === selected));
       const name = document.createElement('strong'); name.className = 'mocap-clip-name'; name.textContent = row.name;
       const detail = document.createElement('span'); detail.className = 'mocap-clip-time'; detail.textContent = `${row.duration.toFixed(2)} s · ${row.tracks} track`;
-      button.append(name, detail); ui.clipList.append(button);
+      button.append(name, detail); wrapRow.append(button);
+      if (typeof removeClip === 'function') {
+        const del = document.createElement('button'); del.type = 'button'; del.className = 'mocap-clip-del';
+        del.dataset.deleteClip = String(row.index); del.setAttribute('aria-label', `Hapus klip ${row.name}`);
+        del.title = 'Hapus klip'; del.textContent = '×';
+        wrapRow.append(del);
+      }
+      ui.clipList.append(wrapRow);
     }
   }
   function renderMapping() {
@@ -267,7 +310,7 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
     ui.progText.textContent = `${done}/${total} frame · ${detected} berhasil (${done ? Math.round(detected / done * 100) : 0}%)`;
   }
   function closeEngine() {
-    const previous = engine; engine = null;
+    const previous = engine; engine = null; engineModel = null;
     if (previous) { try { previous.close(); } catch (_) { /* Closing never disposes the user's model. */ } }
     if (engineState !== 'error' && (previous || engineWork || engineState !== 'idle')) engineState = engineWork ? 'loading' : 'stopped';
     badge();
@@ -318,10 +361,13 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
     return url.href;
   }
   async function ensureEngine(op) {
+    const wanted = selectedModelKey();
+    if (engine && engineModel !== wanted) closeEngine();
     if (engineWork) await abortable(engineWork.then(() => {}, () => {}), op.controller.signal);
     check(op);
-    if (engine) return engine;
+    if (engine && engineModel === wanted) return engine;
     engineState = 'loading'; badge();
+    const spec = POSE_MODELS[wanted];
     const work = (async () => {
       let candidate;
       try {
@@ -334,16 +380,16 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
         check(op);
         for (const key of ['wasmLoaderPath', 'wasmBinaryPath']) if (files[key]) hostedAsset(files[key]);
         candidate = await vision.PoseLandmarker.createFromOptions(files, {
-          baseOptions: {modelAssetPath: hostedAsset(new URL('vendor/mediapipe/pose_landmarker_lite.task', document.baseURI).href), delegate: 'CPU'},
-          runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: .5, minPosePresenceConfidence: .5,
-          minTrackingConfidence: .5, outputSegmentationMasks: false
+          baseOptions: {modelAssetPath: hostedAsset(new URL(spec.asset, document.baseURI).href), delegate: 'CPU'},
+          runningMode: 'VIDEO', numPoses: 1, minPoseDetectionConfidence: .45, minPosePresenceConfidence: .45,
+          minTrackingConfidence: .45, outputSegmentationMasks: false
         });
         check(op);
-        engine = candidate; candidate = null; clock = new TimestampClock(); engineState = 'ready'; badge();
+        engine = candidate; engineModel = wanted; candidate = null; clock = new TimestampClock(); engineState = 'ready'; badge();
         return engine;
       } catch (error) {
         if (!isAbort(error)) engineState = 'error';
-        throw isAbort(error) ? error : new Error(`AI Pose lokal gagal: ${message(error)}. Pastikan bundle, WASM dan pose_landmarker_lite.task disajikan server ini; tidak ada fallback CDN.`);
+        throw isAbort(error) ? error : new Error(`AI Pose lokal gagal: ${message(error)}. Pastikan bundle, WASM dan ${spec.asset} disajikan server ini; tidak ada fallback CDN.`);
       } finally { if (candidate) { try { candidate.close(); } catch (_) {} } }
     })();
     engineWork = work;
@@ -354,8 +400,10 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
   }
   function settings() {
     const smoothing = Number(ui.rngSmooth.value);
-    return {smoothing: Number.isFinite(smoothing) ? THREE.MathUtils.clamp(smoothing, .05, .9) : .55,
-      mirror: ui.chkMirror.checked, hipDrop: ui.chkHipDrop.checked};
+    return {smoothing: Number.isFinite(smoothing) ? THREE.MathUtils.clamp(smoothing, 0, .9) : .45,
+      mirror: ui.chkMirror.checked, hipDrop: ui.chkHipDrop.checked,
+      hipLateral: ui.chkHipLateral.checked, footFloor: ui.chkFootFloor.checked,
+      adaptiveSmoothing: true, minConfidence: .4};
   }
   function detect(op, mediaTime, dt, options) {
     check(op);
@@ -365,10 +413,10 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
     try {
       const world = result.worldLandmarks?.[0], image = result.landmarks?.[0];
       overlay(image);
-      const confident = p => p && [p.x, p.y, p.z].every(Number.isFinite)
-        && (p.visibility === undefined || p.visibility >= .5) && (p.presence === undefined || p.presence >= .5);
+      const confident = (p, min = .4) => p && [p.x, p.y, p.z].every(Number.isFinite)
+        && (p.visibility === undefined || p.visibility >= min) && (p.presence === undefined || p.presence >= min);
       const torso = [11, 12, 23, 24], body = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
-      if (!torso.every(i => confident(world?.[i])) || body.filter(i => confident(world?.[i])).length < 8) return false;
+      if (!torso.every(i => confident(world?.[i], .45)) || body.filter(i => confident(world?.[i], .4)).length < 6) return false;
       const applied = op.model.retargeter.apply(world, image, {...options, dt: clampDt(dt)});
       updateSkeleton(op.model);
       return applied.applied === true;
@@ -403,7 +451,7 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
         op.videoFrame = op.video.requestVideoFrameCallback(observed);
       }
       lastLive = {frames: 0, detected: 0, maxFps: LIMITS.liveFps};
-      status('Live aktif ≤12 fps. Arah tulang saja; tanpa rig jari, IK, foot lock / root travel.'); refresh();
+      status(`Live aktif ≤${LIMITS.liveFps} fps. Smoothing & opsi bisa diubah langsung saat live.`); refresh();
       // Muted local video only. No getUserMedia, camera permissions or uploads.
       try { await abortable(ui.vidEl.play(), op.controller.signal); }
       catch (error) { if (isAbort(error)) throw error; status('Live siap. Tekan putar pada video untuk mulai; autoplay browser ditolak.'); }
@@ -424,7 +472,7 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
               const reset = op.resetLive || (op.lastMedia !== null && (time < op.lastMedia || time - op.lastMedia > .5));
               if (reset) { op.model.retargeter.reset(); clock.resetMedia(); op.resetLive = false; }
               const dt = reset || op.lastMedia === null ? 1 / LIMITS.liveFps : time - op.lastMedia;
-              const applied = detect(op, time, dt, options); op.lastMedia = time;
+              const applied = detect(op, time, dt, settings()); op.lastMedia = time;
               lastLive.frames++; if (applied) lastLive.detected++;
               lastLive.timestamp = clock.last; invalidate();
             }
@@ -460,7 +508,8 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
       for (let index = 0; index < samples.count; index++) {
         check(op);
         await seekFrame(ui.vidEl, samples.mediaTimes[index], source.duration, op.controller.signal); check(op);
-        const success = detect(op, ui.vidEl.currentTime, index ? samples.times[index] - samples.times[index - 1] : 1 / samples.fps, options);
+        const dt = index ? samples.times[index] - samples.times[index - 1] : 1 / samples.fps;
+        const success = detect(op, samples.mediaTimes[index], dt, options);
         frames.push(success ? retargeter.capture() : null);
         if (success) detected++;
         lastBake = {...lastBake, done: index + 1, detected};
@@ -469,7 +518,7 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
         await yieldTurn(op.controller.signal);
       }
       check(op);
-      const data = buildClipData({times: samples.times, frames, rest, bones, hip: retargeter.mapping.hips});
+      const data = buildClipData({times: samples.times, frames, rest, bones, hip: retargeter.mapping.hips, interpolateGaps: true});
       const tracks = data.tracks.map(track => track.type === 'quaternion'
         ? new THREE.QuaternionKeyframeTrack(track.name, track.times, track.values)
         : new THREE.VectorKeyframeTrack(track.name, track.times, track.values));
@@ -505,8 +554,10 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
       if (!(binary instanceof ArrayBuffer) || binary.byteLength < 20) throw new Error('Exporter tidak menghasilkan GLB biner.');
       const blob = new Blob([binary], {type: 'model/gltf-binary'});
       finish(op); // Restore pose/mixer sample/skeleton even if download throws.
-      download(blob, 'Konad-Motion-Lab.glb');
-      status(`GLB siap: ${op.model.clips.length} klip. Stage pratinjau tidak diekspor; pose pratinjau dipulihkan.`);
+      const clipSlug = (op.model.clips[selected]?.name || op.model.clips.at(-1)?.name || 'Motion-Lab')
+        .replace(/[^a-z0-9_-]+/gi, '-').replace(/^-|-$/g, '').slice(0, 60) || 'Motion-Lab';
+      download(blob, `Konad-${clipSlug}.glb`);
+      status(`GLB siap: ${op.model.clips.length} klip (Konad-${clipSlug}.glb). Stage pratinjau tidak diekspor; pose pratinjau dipulihkan.`);
     } catch (error) { if (operation === op) finish(op); if (!isAbort(error)) feedback(error); }
   }
   function attachVideoEvents(video) {
@@ -603,8 +654,20 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
   }));
   ui.btnExport.addEventListener('click', run(exportGLB));
   ui.clipList.addEventListener('click', run(event => {
+    if (operation) return;
+    const delBtn = event.target.closest('button[data-delete-clip]');
+    if (delBtn && typeof removeClip === 'function') {
+      const index = Number(delBtn.dataset.deleteClip);
+      if (!Number.isInteger(index) || !model()?.clips[index]) return;
+      const removedName = model().clips[index].name;
+      removeClip(index);
+      selected = selected === index ? -1 : selected > index ? selected - 1 : selected;
+      renderClips(); refresh();
+      status(`Klip "${removedName}" dihapus dari sesi ini.`);
+      return;
+    }
     const button = event.target.closest('button[data-clip]');
-    if (!button || operation) return;
+    if (!button) return;
     const index = Number(button.dataset.clip);
     if (!Number.isInteger(index) || !model()?.clips[index]) return;
     selectClip(index, true); selected = index; renderClips(); refresh();
@@ -616,7 +679,8 @@ export function createMocap({getModel, setLocked, addClip, selectClip, invalidat
     if (!m.retargeter.setMapping(event.target.dataset.role, event.target.value)) throw new Error('Pilihan tulang tidak valid / ambigu.');
     mappingInfo(); refresh(); updateSkeleton(m); invalidate();
   }));
-  for (const id of ['trimStart', 'trimEnd', 'rngFps', 'rngSmooth']) ui[id].addEventListener('input', run(refresh));
+  for (const id of ['trimStart', 'trimEnd', 'rngFps', 'rngSmooth', 'selModel']) ui[id].addEventListener('input', run(refresh));
+  ui.selModel.addEventListener('change', run(() => { if (!operation) { closeEngine(); refresh(); } }));
   document.addEventListener('visibilitychange', run(() => { if (document.hidden) stop(); }));
   window.addEventListener('pagehide', run(() => {
     stop(); videoEventsOff(); releaseVideo(ui.vidEl, source?.url); source = null;

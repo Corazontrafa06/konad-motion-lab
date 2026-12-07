@@ -10,8 +10,8 @@ Situs aktif: https://konad-motion-lab.vercel.app/
 - Kamera orbit/sentuh, preset depan/samping/belakang/tiga perempat, skeleton, wireframe, grid, dan screenshot.
 - Pemutar klip dengan seek, kecepatan, loop, dan urutan klip.
 - Impor GLB lokal; pilih video lokal → Live mocap atau Bake animasi → export GLB.
-- Smoothing, mirror, offset pinggul, FPS, dan mapping tulang manual.
-- MediaPipe Pose CPU beserta model AI di-host dari origin situs sendiri, tanpa CDN pihak ketiga.
+- Smoothing adaptif (One-Euro style), mirror, offset pinggul (vertikal + lateral), stabilisasi lantai kaki, FPS hingga 30 fps, hapus klip, dan mapping tulang manual.
+- MediaPipe Pose CPU (`Pose Full` akurat sebagai default + `Pose Lite` cepat) di-host dari origin situs sendiri, tanpa CDN pihak ketiga.
 - Demo opsional rig25 berisi Jab, Cross, Hook, dan FrontKick. Demo ini memakai model lama yang berbeda, bukan gerakan yang sudah diretarget ke model rig53.
 
 ## Pakai salinan yang sudah jadi
@@ -69,9 +69,9 @@ Model bawaan memang statis; tombol Putar tidak aktif sebelum ada klip. Hasil bak
 
 GLB dan video pilihan pengunjung diproses di browser, tanpa upload endpoint, login, atau akses kamera. Model bawaan/demo dan engine memang merupakan aset publik dari situs aktif. Video pribadi, fixture QA, kredensial, file Blender, dan source proyek game lain tidak disertakan.
 
-Mocap memakai direction retargeting badan, bukan finger capture, IK, foot lock, atau root travel. Tulang jari rig53 tetap ada, tetapi tidak digerakkan oleh pose engine.
+Mocap memakai direction + pole-vector twist (siku/lutut) + orientasi kepala 3-DOF + stabilisasi lantai kaki, bukan finger capture atau root travel penuh. Tulang jari rig53 tetap ada, tetapi tidak digerakkan oleh pose engine.
 
-Batas input: video maksimum 200 MiB; trim maksimum 30 detik; bake 12–24 fps dan maksimum 721 sampel; inferensi sisi maksimum 640 piksel. Live dibatasi maksimum 12 fps, bukan jaminan kinerja. Bake membutuhkan sedikitnya dua deteksi dan cakupan minimal 65%; kegagalan atau pembatalan mempertahankan klip sebelumnya.
+Batas input: video maksimum 200 MiB; trim maksimum 30 detik; bake 12–30 fps dan maksimum 901 sampel; inferensi sisi maksimum 640 piksel. Live dibatasi maksimum 15 fps dan opsi smoothing/mirror/pinggul dapat diubah langsung saat live. Bake membutuhkan sedikitnya dua deteksi dan cakupan minimal 65%; celah deteksi di tengah diinterpolasi halus (SLERP/LERP), kegagalan atau pembatalan mempertahankan klip sebelumnya.
 
 Lolos unit test/checksum tidak membuktikan kualitas artistik, deformasi sempurna untuk semua gerakan, atau kinerja Android fisik. Rincian batas bukti berada di `verification/README.md`.
 

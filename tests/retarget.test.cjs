@@ -367,3 +367,57 @@ test('reset restores every tree node local p/q/s and root matrices, and clears s
   assert.throws(() => new PoseRetargeter(null), /Object3D/);
   quaternionClose(zero, new THREE.Quaternion());
 });
+
+test('3-DOF head orientation follows nose+ears yaw while chest stays aligned to torso', () => {
+  const {solver, bones} = rig();
+  // Head turned 45 deg left: ears rotated, nose forward-left
+  const headYaw = Math.PI / 4;
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), headYaw);
+  const earL = v([.08, 0, 0]).applyQuaternion(q).add(v([0, 2, 0]));
+  const earR = v([-.08, 0, 0]).applyQuaternion(q).add(v([0, 2, 0]));
+  const nose = v([0, 0, .12]).applyQuaternion(q).add(v([0, 2, 0]));
+  const pose = landmarks({0: nose.toArray(), 7: earL.toArray(), 8: earR.toArray()});
+  assert.equal(apply(solver, pose).applied, true);
+  quaternionClose(worldQuaternion(bones.head), q, 1e-4);
+  // Chest should NOT tilt or yaw with the head
+  quaternionClose(worldQuaternion(bones.chest), zero, 1e-4);
+});
+
+test('pole-vector twist keeps limb direction exact and 180-deg flip stays finite', () => {
+  const {solver, bones} = rig();
+  // Bent left elbow pointing forward + opposite right arm (180 deg from T-pose +X -> -X)
+  const pose = landmarks({
+    13: [.8, 1.7, 0], 15: [.8, 1.7, .45], // 90 deg elbow bend forward
+    14: [.05, 1.7, 0], 16: [.45, 1.7, 0]  // right upper arm reversed across chest
+  });
+  assert.equal(apply(solver, pose).applied, true);
+  vectorClose(worldDirection(bones.upperArmL, bones.forearmL), v([1, 0, 0]), 1e-5);
+  vectorClose(worldDirection(bones.forearmL, bones.handL), v([0, 0, 1]), 1e-5);
+  finiteCapture(solver);
+});
+
+test('adaptive smoothing tracks fast motion sharper than fixed smoothing', () => {
+  const fixed = rig(), adapt = rig();
+  apply(fixed.solver); apply(adapt.solver);
+  const bigJump = landmarks({13: [.35, 2.15, .1], 15: [.35, 2.55, .2]});
+  apply(fixed.solver, bigJump, null, {smoothing: .75, dt: 1 / 24, adaptiveSmoothing: false});
+  apply(adapt.solver, bigJump, null, {smoothing: .75, dt: 1 / 24, adaptiveSmoothing: true});
+  const targetDir = modelDirection(fixed.solver, [.35, 1.7, 0], [.35, 2.15, .1]);
+  const errFixed = worldDirection(fixed.bones.upperArmL, fixed.bones.forearmL).angleTo(targetDir);
+  const errAdapt = worldDirection(adapt.bones.upperArmL, adapt.bones.forearmL).angleTo(targetDir);
+  assert.ok(errAdapt < errFixed, `expected adaptive (${errAdapt}) < fixed (${errFixed})`);
+});
+
+test('hipLateral tracks sideways shift and footFloor prevents feet sinking below rest plane', () => {
+  const {solver, bones} = rig();
+  apply(solver, landmarks(), image(.65, .35), {hipDrop: true, hipLateral: true, footFloor: true});
+  const restFootY = bones.footL.getWorldPosition(new THREE.Vector3()).y;
+  const baseX = bones.hips.getWorldPosition(new THREE.Vector3()).x;
+  // Shift image hips left and far down (which would sink feet below restFootY without footFloor)
+  const shifted = image(.95, .65);
+  for (const i of [23, 24]) shifted[i].x -= .1;
+  apply(solver, landmarks(), shifted, {hipDrop: true, hipLateral: true, footFloor: true});
+  assert.ok(Math.abs(bones.hips.getWorldPosition(new THREE.Vector3()).x - baseX) > .05);
+  const minFootY = Math.min(bones.footL.getWorldPosition(new THREE.Vector3()).y, bones.footR.getWorldPosition(new THREE.Vector3()).y);
+  assert.ok(minFootY >= restFootY - 1e-4, `foot sank: ${minFootY} < ${restFootY}`);
+});

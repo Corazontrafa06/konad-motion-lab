@@ -19,10 +19,10 @@ test('metadata finite and downscaled canvas keeps aspect and at most 640px', () 
   assert.deepEqual(canvasSize(1, 65535), {width: 1, height: 640});
   for (const a of [[Infinity, 1, 1], [0, 10, 10], [1, 0, 10], [1, 65536, 1], [1, 10.5, 10]]) assert.throws(() => validateMetadata(...a));
 });
-test('sample plan uses exact endpoints, strict float32 times and an inclusive 721-sample bound', () => {
-  const p = samplingPlan(40, 3, 33, 24); assert.equal(p.count, 721); assert.equal(p.times.at(-1), 30); assert.equal(p.mediaTimes[0], 3); assert.equal(p.mediaTimes.at(-1), 33);
+test('sample plan uses exact endpoints, strict float32 times and an inclusive 901-sample bound at 30fps', () => {
+  const p = samplingPlan(40, 3, 33, 30); assert.equal(p.count, 901); assert.equal(p.times.at(-1), 30); assert.equal(p.mediaTimes[0], 3); assert.equal(p.mediaTimes.at(-1), 33);
   const q = samplingPlan(2, .1, .52, 12); assert.equal(q.times[0], 0); assert.ok(Math.abs(q.times.at(-1) - .42) < 1e-12);
-  for (const a of [[40, 0, 31, 24], [1, 0, 2, 24], [2, 2, 1, 24], [2, -1, 1, 24], [2, 0, 1, 25], [2, 0, 1, 11], [2, 0, 1, NaN]]) assert.throws(() => samplingPlan(...a));
+  for (const a of [[40, 0, 31, 24], [1, 0, 2, 24], [2, 2, 1, 24], [2, -1, 1, 24], [2, 0, 1, 31], [2, 0, 1, 11], [2, 0, 1, NaN]]) assert.throws(() => samplingPlan(...a));
 });
 test('VIDEO timestamps strictly increase across backwards seeks, duplicate frames and resetMedia', () => {
   const clock = new TimestampClock(); const values = [0, 0, .2, .1, 10, 0].map(t => clock.next(t));
@@ -68,4 +68,16 @@ test('invalid finite values, precision, missing bones and conflicting UUIDs fail
   assert.throws(() => build({frames: [pose([0, 0, 0, 0]), pose(), pose()]}));
   assert.throws(() => build({bones: [{name: 'Hips', binding: 'same'}, {name: 'LeftArm', binding: 'same'}]}));
   assert.throws(() => build({rest: {quaternions: {}, positions: {}}}));
+});
+test('interior gap interpolation SLERPs quaternions and LERPs hip position smoothly', () => {
+  const a = pose([0, 0, 0, 1], 2), b = pose([0, .70710678, 0, .70710678], 4);
+  const res = build({times: [0, .2, .4, .6, .8, 1], frames: [a, null, b, b, b, null], interpolateGaps: true});
+  // Frame 1 (t=0.2) is halfway between frame 0 (y=2) and frame 2 (y=4) -> y=3
+  assert.ok(Math.abs(res.tracks[2].values[4] - 3) < 1e-6);
+  // Arm quaternion at frame 1 should be halfway (45 deg around Y -> sin(22.5 deg) ~ 0.38268)
+  const qMid = res.tracks[1].values.slice(4, 8);
+  assert.ok(Math.abs(qMid[1] - Math.sin(Math.PI / 8)) < 1e-4);
+  assert.ok(Math.abs(Math.hypot(...qMid) - 1) < 1e-6);
+  // Trailing null at frame 5 holds last valid frame (y=4)
+  assert.ok(Math.abs(res.tracks[2].values[16] - 4) < 1e-6);
 });

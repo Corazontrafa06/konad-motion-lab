@@ -37,7 +37,7 @@ function emit(name, data) {
 }
 emit('index.html', html);
 emit('assets/konad-rignet-demo.glb', demo);
-for (const name of ['vision_bundle.mjs', 'pose_landmarker_lite.task', 'wasm/vision_wasm_internal.js', 'wasm/vision_wasm_internal.wasm',
+for (const name of ['vision_bundle.mjs', 'pose_landmarker_full.task', 'pose_landmarker_lite.task', 'wasm/vision_wasm_internal.js', 'wasm/vision_wasm_internal.wasm',
   'wasm/vision_wasm_nosimd_internal.js', 'wasm/vision_wasm_nosimd_internal.wasm']) {
   emit('vendor/mediapipe/' + name, fs.readFileSync(path.join(base, 'vendor/mediapipe', name)));
 }
@@ -51,6 +51,7 @@ emit('vercel.json', JSON.stringify({version: 2, framework: null, buildCommand: n
 const threeLicense = fs.readFileSync(path.join(base, 'node_modules/three/LICENSE'), 'utf8');
 const mpLicense = fs.readFileSync(path.join(base, 'reference/mediapipe-LICENSE.txt'), 'utf8');
 emit('LICENSES.txt', 'Three.js r180 — MIT\n' + threeLicense + '\nMediaPipe Tasks Vision 0.10.32 — Apache-2.0\n' + mpLicense +
+  '\nMediaPipe pose_landmarker_full model: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task' +
   '\nMediaPipe pose_landmarker_lite model: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task\n');
 const manifest = {schema: 1, build: 'hosted-02', defaultModel: {name: path.basename(staticModel), sha256: digest(model), triangles: 30027, joints: 53, animations: 0},
   demoModel: {sha256: digest(demo), joints: 25, clips: ['Jab', 'Cross', 'Hook', 'FrontKick']},

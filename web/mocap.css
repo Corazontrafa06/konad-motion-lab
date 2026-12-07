@@ -40,8 +40,12 @@
 .mocap-group{border-top:1px solid var(--line,#303a49);padding-top:14px;margin-top:15px}
 .mocap-group h3{font-size:12px;font-weight:600;margin:0 0 9px}
 .mocap-clips{max-height:205px;overflow:auto;scrollbar-width:thin;margin-bottom:10px}
-.mocap-clip{display:flex;align-items:center;justify-content:space-between;gap:7px;width:100%;padding:8px;margin-bottom:5px;background:#202b3a;border:1px solid var(--line,#303a49);border-radius:6px;text-align:left;min-width:0}
+.mocap-clip-row{display:flex;align-items:stretch;gap:5px;margin-bottom:5px}
+.mocap-clip{display:flex;align-items:center;justify-content:space-between;gap:7px;flex:1;padding:8px;background:#202b3a;border:1px solid var(--line,#303a49);border-radius:6px;text-align:left;min-width:0}
 .mocap-clip[aria-pressed="true"]{border-color:#f58a4b88;background:#f58a4b12}
+.mocap-clip-del{flex-shrink:0;width:30px;padding:0;background:#202b3a;border:1px solid var(--line,#303a49);border-radius:6px;color:#ffb3a5;font-size:13px;cursor:pointer}
+.mocap-clip-del:hover:not(:disabled){background:#ffb0a020;border-color:#b87568}
+.mocap-clip-del:disabled{opacity:.45;cursor:not-allowed}
 .mocap-clip-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;min-width:0}
 .mocap-clip-time{font-size:9px;color:var(--muted,#95a3b7);white-space:nowrap;font-variant-numeric:tabular-nums}
 .mocap-panel #btnExport{height:auto;min-height:39px;padding:9px 10px;font-size:11px;line-height:1.5;justify-content:center}

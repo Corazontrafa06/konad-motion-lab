@@ -121,6 +121,34 @@ function addClip(clip) {
   changed();
   return model.clips.length - 1;
 }
+function removeClip(index) {
+  const model = state.model;
+  if (!model || !Number.isInteger(index) || index < 0 || index >= model.clips.length) return false;
+  const previous = state.player;
+  model.mixer.stopAllAction();
+  model.clips.splice(index, 1);
+  activeAction = null; activeIndex = -1;
+  if (model.clips.length) {
+    state.player = new Player(model.clips.map(c => ({name: c.name, duration: c.duration})));
+    if (previous) {
+      state.player.speed = previous.speed; state.player.loop = previous.loop; state.player.sequence = previous.sequence;
+      state.player.select(Math.min(previous.index, model.clips.length - 1), false);
+    }
+    state.poseMode = 'clip';
+    samplePose();
+  } else {
+    state.player = null;
+    state.poseMode = 'rest';
+    model.retargeter.restoreRest();
+    model.root.updateMatrixWorld(true);
+    for (const mesh of model.skinned) mesh.skeleton.update();
+  }
+  buildClipUI();
+  $('clip-count').textContent = `${model.clips.length} clip`;
+  $('model-subtitle').textContent = `${model.metadata.joints} tulang · ${model.clips.length} klip di sesi ini · file sumber tetap utuh`;
+  changed();
+  return true;
+}
 function samplePose() {
   const m = state.model, p = state.player;
   if (!m || !p || state.poseMode !== 'clip') return;
@@ -490,7 +518,7 @@ async function main() {
     mocap = createMocap({getModel: () => state.fatal ? null : state.model, beforePose,
       afterPose(mode) { state.poseMode = mode === 'clip' && state.player ? 'clip' : mode === 'retarget' ? 'retarget' : 'rest'; activeAction = null; activeIndex = -1; changed(); },
       setLocked(locked) { state.locked = Boolean(locked); changed(); },
-      addClip, selectClip, invalidate: changed, download: downloadBlob, notice});
+      addClip, removeClip, selectClip, invalidate: changed, download: downloadBlob, notice});
     attachEvents();
     window.MotionLab = {inspect, select: selectClip,
       seek(time) { if (preparePlayback()) { state.player.seek(time); samplePose(); changed(); } },
