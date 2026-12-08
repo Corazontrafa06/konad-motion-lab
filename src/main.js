@@ -5,6 +5,8 @@ import playerCore from './player.cjs';
 import glbGuard from './glb-guard.cjs';
 import {PoseRetargeter} from './retarget.js';
 import {createMocap} from './mocap.js';
+import {SecondarySpringSolver} from './spring-physics.js';
+import {FighterController} from './fighter-controller.js';
 
 const {Player, orderedClips} = playerCore;
 const {validateGLB} = glbGuard;
@@ -12,17 +14,36 @@ const $ = id => document.getElementById(id);
 const wrap = $('canvas-wrap');
 const descriptions = {
   CombatIdle: 'Kuda-kuda & napas siaga (loop)',
-  JabCross: 'Kombo jab + cross (twist lengan)',
+  WalkForward: 'Langkah maju gaya fighter (loop)',
+  JabCross: 'Kombo jab + cross (1-2 tinju)',
   RoundhouseKick: 'Tendangan memutar tinggi',
+  Jump: 'Lompat taktis + mendarat',
+  BlockGuard: 'Tangkis tinggi pelindung wajah',
   HookUppercut: 'Kombo hook + uppercut',
   Jab: 'Pukulan depan', Cross: 'Pukulan silang', Hook: 'Pukulan kait', FrontKick: 'Tendangan depan'
 };
+const ARENA_STATE_LABELS = {
+  idle: 'SIAGA', walk: 'JALAN', punch: 'PUKUL 1-2', kick: 'TENDANG', jump: 'LOMPAT', block: 'TANGKIS'
+};
+const heldKeys = new Set();
+const touchMove = {left: false, right: false};
 const formatInt = value => new Intl.NumberFormat('id-ID').format(value);
-const state = {ready: false, busy: false, locked: false, poseMode: 'rest', fatal: false, error: null, source: 'default', model: null, player: null, dirty: true, rendered: 0, preset: 'threeq', downloads: 0};
+const state = {ready: false, busy: false, locked: false, poseMode: 'rest', fatal: false, error: null, source: 'default', model: null, player: null, dirty: true, rendered: 0, preset: 'threeq', downloads: 0, physicsEnabled: true, expression: 'none'};
+const MODULAR_SLOT_META = [
+  {key: 'SF4_Cap', label: "Topi 'R' (auto-tuck rambut)"},
+  {key: 'SF4_Hair', label: 'Rambut Wolf-Cut'},
+  {key: 'SF4_Scarf', label: 'Syal Rajut Merah'},
+  {key: 'SF4_Hoodie', label: 'Jaket Hoodie Navy'},
+  {key: 'SF4_Pants_Cargo', label: 'Celana Cargo + Strap'},
+  {key: 'SF4_Gloves', label: 'Sarung Tangan MMA'},
+  {key: 'SF4_Boots', label: 'Sepatu Boots Tempur'},
+];
+const EXPR_MORPHS = ['Expr_FocusBrow', 'Expr_GritTeeth', 'Expr_BattleShout', 'Expr_Angry', 'Expr_Smile', 'Expr_Blink'];
 let mocap;
 let renderer, scene, camera, controls, ground, grid, contact, activeAction, activeIndex = -1;
 let lastTick = 0, lastDraw = 0;
 const presets = {threeq: [4.2, .8, -4], front: [5, .45, 0], side: [0, .45, -5], back: [-5, .45, 0]};
+const presetsZ = {threeq: [2.8, .9, 4.2], front: [0, .5, 5], side: [5, .5, 0], back: [0, .5, -5]};
 const playableIds = ['play', 'restart', 'prev-frame', 'next-frame', 'speed', 'timeline', 'sequence', 'loop', 'clip-select'];
 const limitBytes = 50 * 1024 * 1024;
 let resizeObserver;
@@ -36,7 +57,9 @@ function setBusy(busy) {
   $('open-file').disabled = busy || state.locked || state.fatal;
   $('file-input').disabled = busy || state.locked || state.fatal;
   $('load-default').disabled = busy || state.locked || state.fatal;
+  $('load-modular').disabled = busy || state.locked || state.fatal;
   $('load-demo').disabled = busy || state.locked || state.fatal;
+  $('play-mode-btn').disabled = busy || state.locked || state.fatal;
   $('loading').hidden = !busy;
   updateUI();
 }
@@ -54,7 +77,15 @@ function fail(error) {
 }
 function updateUI() {
   const p = state.player, enabled = !!p && !state.busy && !state.locked && !state.fatal;
-  for (const id of ['open-file', 'file-input', 'load-default', 'load-demo']) $(id).disabled = state.busy || state.locked || state.fatal;
+  for (const id of ['open-file', 'file-input', 'load-default', 'load-modular', 'load-demo', 'play-mode-btn']) $(id).disabled = state.busy || state.locked || state.fatal;
+  const inArena = state.poseMode === 'arena';
+  $('play-mode-btn').textContent = inArena ? '✕ Keluar Arena' : '🎮 Mainkan Konad';
+  $('arena-hud').hidden = !inArena;
+  $('stage-hint').hidden = inArena;
+  if (inArena && state.model?.fighter) {
+    const snap = state.model.fighter.snapshot();
+    $('arena-state-badge').textContent = `${ARENA_STATE_LABELS[snap.state] || snap.state.toUpperCase()}${snap.comboCount ? ` · ${snap.comboCount} AKSI` : ''}`;
+  }
   for (const id of playableIds) $(id).disabled = !enabled;
   $('wireframe').disabled = !state.model || state.fatal || state.busy;
   $('skeleton').disabled = !state.model?.skinned.length || state.fatal || state.busy;
@@ -62,7 +93,7 @@ function updateUI() {
   $('grid').disabled = state.fatal;
   $('fit-camera').disabled = !state.ready || state.fatal;
   for (const button of document.querySelectorAll('[data-camera]')) button.disabled = !state.ready || state.fatal;
-  $('render-state').textContent = state.fatal ? 'Tidak tersedia' : state.busy ? 'Memuat' : state.locked ? 'Mocap / export' : p?.playing ? 'Berjalan' : state.poseMode === 'retarget' ? 'Pose video' : p ? 'Dijeda' : 'Statis';
+  $('render-state').textContent = state.fatal ? 'Tidak tersedia' : state.busy ? 'Memuat' : state.locked ? 'Mocap / export' : state.poseMode === 'arena' ? 'Mode Arena' : p?.playing ? 'Berjalan' : state.poseMode === 'retarget' ? 'Pose video' : p ? 'Dijeda' : 'Statis';
   $('play-symbol').textContent = p?.playing ? 'Ⅱ' : '▶';
   $('play-label').textContent = p?.playing ? 'Jeda' : 'Putar';
   $('play').setAttribute('aria-label', p?.playing ? 'Jeda animasi' : 'Putar animasi');
@@ -94,6 +125,7 @@ function changed() { state.dirty = true; updateUI(); }
 function beforePose(mode = 'retarget') {
   if (!state.model) return 'rest';
   const previousMode = state.poseMode;
+  if (state.poseMode === 'arena') exitArena();
   if (state.player) state.player.playing = false;
   state.model.mixer.stopAllAction();
   state.model.retargeter.restoreRest();
@@ -104,6 +136,7 @@ function beforePose(mode = 'retarget') {
 }
 function preparePlayback() {
   if (!state.player || state.busy || state.locked || state.fatal) return false;
+  if (state.poseMode === 'arena') exitArena();
   if (state.poseMode !== 'clip') {
     state.model.mixer.stopAllAction();
     state.model.retargeter.restoreRest();
@@ -155,21 +188,44 @@ function removeClip(index) {
   changed();
   return true;
 }
-function samplePose() {
+function samplePose(dt = 0) {
   const m = state.model, p = state.player;
-  if (!m || !p || state.poseMode !== 'clip') return;
-  if (activeIndex !== p.index) {
-    m.mixer.stopAllAction(); // Restore bind properties before any different clip.
-    activeIndex = p.index;
-    activeAction = m.mixer.clipAction(m.clips[p.index]);
+  if (!m) return;
+  if (state.poseMode === 'arena' && m.fighter?.active) {
+    m.fighter.step(dt);
+    if (contact) contact.position.x = m.fighter.x;
+    if (m.physics?.active && state.physicsEnabled && dt > 0) m.physics.step(dt, true);
+    m.root.updateMatrixWorld(true);
+    for (const mesh of m.skinned) mesh.skeleton.update();
+    // Smooth 2.5D fighting-game follow camera tracking Konad across the dojo!
+    const followX = m.fighter.x;
+    const lerpK = Math.min(1, Math.max(0.08, dt * 6));
+    controls.target.x += (followX - controls.target.x) * lerpK;
+    controls.target.y += (1.02 - controls.target.y) * lerpK;
+    camera.position.x += (followX + 0.65 - camera.position.x) * lerpK;
+    camera.position.y += (1.52 - camera.position.y) * lerpK;
+    camera.position.z += (4.85 - camera.position.z) * lerpK;
+    controls.update();
+    return;
   }
-  activeAction.reset();
-  activeAction.setEffectiveWeight(1);
-  activeAction.setEffectiveTimeScale(1);
-  activeAction.setLoop(THREE.LoopOnce, 1);
-  activeAction.clampWhenFinished = true;
-  activeAction.play();
-  m.mixer.setTime(p.time); // Deterministic absolute sample, including seek after an endpoint.
+  if (p && state.poseMode === 'clip') {
+    if (activeIndex !== p.index) {
+      m.mixer.stopAllAction(); // Restore bind properties before any different clip.
+      activeIndex = p.index;
+      activeAction = m.mixer.clipAction(m.clips[p.index]);
+      m.physics?.reset();
+    }
+    activeAction.reset();
+    activeAction.setEffectiveWeight(1);
+    activeAction.setEffectiveTimeScale(1);
+    activeAction.setLoop(THREE.LoopOnce, 1);
+    activeAction.clampWhenFinished = true;
+    activeAction.play();
+    m.mixer.setTime(p.time); // Deterministic absolute sample, including seek after an endpoint.
+  }
+  if (m.physics?.active && state.physicsEnabled && dt > 0) {
+    m.physics.step(dt, true);
+  }
   m.root.updateMatrixWorld(true);
   for (const mesh of m.skinned) mesh.skeleton.update();
 }
@@ -191,8 +247,9 @@ function updateSize() {
 }
 function fitCamera(preset = state.preset) {
   if (!state.model || state.fatal) return;
-  state.preset = Object.hasOwn(presets, preset) ? preset : 'threeq';
-  const direction = new THREE.Vector3(...presets[state.preset]).normalize();
+  const activePresets = state.source === 'modular' ? presetsZ : presets;
+  state.preset = Object.hasOwn(activePresets, preset) ? preset : 'threeq';
+  const direction = new THREE.Vector3(...activePresets[state.preset]).normalize();
   const target = new THREE.Vector3(0, 1.02, 0);
   const forward = direction.clone().negate();
   const right = forward.clone().cross(camera.up).normalize();
@@ -297,27 +354,48 @@ async function loadBuffer(buffer, name, source) {
     helper.material.depthTest = false; helper.material.transparent = true; helper.material.opacity = .9;
     helper.visible = false; helper.renderOrder = 10;
     const retargeter = new PoseRetargeter(root);
-    candidate = {root, stage, helper, box, meshes, skinned, clips, mixer: new THREE.AnimationMixer(root), metadata, name, retargeter};
+    const physics = new SecondarySpringSolver(root);
+    const slots = new Map();
+    const headMorphMeshes = [], hairMorphMeshes = [];
+    for (const mesh of meshes) {
+      const n = mesh.name || '';
+      const pn = mesh.parent?.name || '';
+      for (const meta of MODULAR_SLOT_META) {
+        if (n.startsWith(meta.key) || pn.startsWith(meta.key)) {
+          if (!slots.has(meta.key)) slots.set(meta.key, []);
+          slots.get(meta.key).push(mesh);
+        }
+      }
+      if (mesh.morphTargetDictionary && mesh.morphTargetInfluences) {
+        if (Object.hasOwn(mesh.morphTargetDictionary, 'Cap_Tuck_Compress')) hairMorphMeshes.push(mesh);
+        if (EXPR_MORPHS.some(k => Object.hasOwn(mesh.morphTargetDictionary, k))) headMorphMeshes.push(mesh);
+      }
+    }
+    const candidateBase = {root, stage, helper, box, meshes, skinned, clips, mixer: new THREE.AnimationMixer(root), metadata, name, retargeter, physics, slots, headMorphMeshes, hairMorphMeshes};
+    candidateBase.fighter = new FighterController(candidateBase);
+    candidate = candidateBase;
     // Commit only after full validation/parse. Failed imports leave the previous model usable.
     const previous = state.model;
     scene.add(stage, helper);
     state.model = candidate; state.player = player;
     state.poseMode = player ? 'clip' : 'rest';
+    state.expression = 'none';
     activeAction = null; activeIndex = -1;
     state.source = source; state.error = null; state.ready = true;
     unloadModel(previous);
     $('model-name').textContent = name;
-    $('model-subtitle').textContent = source === 'default' ? `Rig SF4-66 · 66 tulang · 30.027 triangle · ${clips.length} klip` : source === 'demo' ? 'Demo rig25 · Jab → Cross → Hook → FrontKick' : 'GLB lokal · tanpa upload';
+    $('model-subtitle').textContent = source === 'default' ? `Rig SF4-66 · 66 tulang · 30.027 triangle · ${clips.length} klip` : source === 'modular' ? `Rig SF4-94 Modular · ${slots.size + 1} slot · ${physics.count} tulang fisika · ${clips.length} gerakan` : source === 'demo' ? 'Demo rig25 · Jab → Cross → Hook → FrontKick' : 'GLB lokal · tanpa upload';
     $('triangle-count').textContent = formatInt(metadata.triangles);
     $('bone-count').textContent = formatInt(metadata.joints);
     $('clip-count').textContent = `${clips.length} clip`;
     $('asset-status').textContent = 'Siap';
-    $('asset-note').textContent = source === 'default' ? 'Rig SF4-66 (23 badan + 30 jari kepalan + 6 twist lengan/paha + 4 weapon socket + 3 kontak/aim, PBR AO aktif) dengan 4 klip contoh gerak 30 fps (CombatIdle, JabCross, RoundhouseKick, HookUppercut). Video mocap tetap bisa ditambah dan diekspor.' : source === 'demo' ? 'Contoh lama RigNet: 25 tulang dan empat klip. Ini model terpisah, bukan gerakan yang sudah dipindahkan ke rig66.' : 'Model pilihan lo, diproses hanya di browser. Studio tidak mengubah atau menyimpan file sumber.';
+    $('asset-note').textContent = source === 'default' ? 'Rig SF4-66 (23 badan + 30 jari kepalan + 6 twist lengan/paha + 4 weapon socket + 3 kontak/aim, PBR AO aktif) dengan 4 klip contoh gerak 30 fps (CombatIdle, JabCross, RoundhouseKick, HookUppercut). Video mocap tetap bisa ditambah dan diekspor.' : source === 'modular' ? 'Rig SF4-93 Modular Pro (8 slot baju/aksesoris lepas-pasang, 25 tulang fisika goyangan real-time, auto-tuck topi, 6 ekspresi wajah, Foot-Lock IK 0 mm). Coba lepas-pasang di panel Karakter Modular.' : source === 'demo' ? 'Contoh lama RigNet: 25 tulang dan empat klip. Ini model terpisah, bukan gerakan yang sudah dipindahkan ke rig66.' : 'Model pilihan lo, diproses hanya di browser. Studio tidak mengubah atau menyimpan file sumber.';
     $('load-default').hidden = source === 'default';
     $('skeleton').checked = $('wireframe').checked = false;
     buildClipUI();
+    buildModularUI();
     mocap?.modelChanged();
-    if (source === 'default' && state.player) state.player.playing = true;
+    if ((source === 'default' || source === 'modular') && state.player) state.player.playing = true;
     samplePose();
     fitCamera();
     return true;
@@ -341,6 +419,119 @@ function decodeDefault() {
 function loadDefault() {
   if (state.busy || state.locked || state.fatal) return Promise.resolve(false);
   return loadBuffer(decodeDefault(), 'Konad · Fighter SF4-66', 'default');
+}
+async function loadModular() {
+  if (state.busy || state.locked || state.fatal) return false;
+  if (location.protocol === 'file:') { notice('Model SF4 Modular 93-tulang tersedia lewat server lokal atau situs web.'); return false; }
+  setBusy(true); notice('');
+  let buffer;
+  try {
+    const response = await fetch(new URL('assets/Konad-SF4-Modular-93.glb', document.baseURI), {signal: AbortSignal.timeout(30000), credentials: 'omit', redirect: 'error'});
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (Number(response.headers.get('Content-Length')) > limitBytes) throw new Error('File modular melewati batas ukuran.');
+    buffer = await response.arrayBuffer();
+    if (buffer.byteLength > limitBytes) throw new Error('File modular melewati batas ukuran.');
+  } catch (error) { notice(`Model modular belum terbuka: ${error?.message || error}`); return false; }
+  finally { setBusy(false); }
+  return loadBuffer(buffer, 'Konad · SF4 Modular 94-Bone', 'modular');
+}
+function syncArenaInput() {
+  const f = state.model?.fighter;
+  if (!f || !f.active) return;
+  const left = touchMove.left || heldKeys.has('KeyA') || heldKeys.has('ArrowLeft');
+  const right = touchMove.right || heldKeys.has('KeyD') || heldKeys.has('ArrowRight');
+  f.setMove((right ? 1 : 0) - (left ? 1 : 0));
+  const blk = heldKeys.has('KeyL') || heldKeys.has('KeyS') || heldKeys.has('ArrowDown') || heldKeys.has('ShiftLeft') || heldKeys.has('ShiftRight') || $('btn-block').classList.contains('pressed');
+  f.setBlock(blk);
+}
+async function enterArena() {
+  if (state.busy || state.locked || state.fatal) return false;
+  if (!state.model?.fighter?.playable) {
+    const ok = await loadModular();
+    if (!ok || !state.model?.fighter?.playable) return false;
+  }
+  if (state.player) state.player.playing = false;
+  activeAction = null; activeIndex = -1;
+  state.model.physics?.reset();
+  if (!state.model.fighter.enter()) return false;
+  state.poseMode = 'arena';
+  controls.target.set(0, 1.02, 0);
+  camera.position.set(0.65, 1.52, 4.85);
+  controls.update();
+  notice('');
+  changed();
+  return true;
+}
+function exitArena() {
+  if (state.poseMode !== 'arena') return;
+  heldKeys.clear();
+  touchMove.left = touchMove.right = false;
+  for (const id of ['btn-left', 'btn-right', 'btn-block', 'btn-jump', 'btn-punch', 'btn-kick']) $(id)?.classList.remove('pressed');
+  state.model?.fighter?.exit();
+  if (contact) contact.position.x = 0;
+  state.poseMode = state.player ? 'clip' : 'rest';
+  activeAction = null; activeIndex = -1;
+  if (state.player) state.player.playing = true;
+  fitCamera();
+  changed();
+}
+function syncCapTuck() {
+  const m = state.model;
+  if (!m) return;
+  const capMeshes = m.slots.get('SF4_Cap') || [];
+  const capVisible = capMeshes.some(mesh => mesh.visible);
+  for (const mesh of m.hairMorphMeshes) {
+    const idx = mesh.morphTargetDictionary.Cap_Tuck_Compress;
+    if (idx !== undefined) mesh.morphTargetInfluences[idx] = capVisible ? 1 : 0;
+  }
+}
+function applyExpression(name) {
+  const m = state.model;
+  state.expression = name || 'none';
+  if (!m) return;
+  for (const mesh of m.headMorphMeshes) {
+    for (const key of EXPR_MORPHS) {
+      const idx = mesh.morphTargetDictionary[key];
+      if (idx !== undefined) mesh.morphTargetInfluences[idx] = key === state.expression ? 1 : 0;
+    }
+  }
+  changed();
+}
+function buildModularUI() {
+  const m = state.model, panel = $('modular-panel'), container = $('modular-slots');
+  container.replaceChildren();
+  const hasSlots = m && m.slots.size > 0;
+  const hasPhys = m && m.physics?.active;
+  const hasExpr = m && m.headMorphMeshes.length > 0;
+  panel.hidden = !(hasSlots || hasPhys || hasExpr);
+  if (panel.hidden) return;
+  $('modular-badge').textContent = hasSlots ? `${m.slots.size + 1} slot · ${m.physics.count} phys` : `${m.physics.count} tulang fisika`;
+  for (const meta of MODULAR_SLOT_META) {
+    const list = m.slots.get(meta.key);
+    if (!list?.length) continue;
+    const row = document.createElement('label');
+    row.className = 'toggle-row';
+    const span = document.createElement('span');
+    span.textContent = meta.label;
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = list.some(mesh => mesh.visible);
+    input.addEventListener('change', () => {
+      for (const mesh of list) mesh.visible = input.checked;
+      if (meta.key === 'SF4_Cap') syncCapTuck();
+      changed();
+    });
+    const sw = document.createElement('span');
+    sw.className = 'switch';
+    sw.setAttribute('aria-hidden', 'true');
+    row.append(span, input, sw);
+    container.append(row);
+  }
+  $('physics-row').hidden = !hasPhys;
+  $('physics-toggle').checked = state.physicsEnabled;
+  $('expr-wrap').hidden = !hasExpr;
+  $('expr-select').value = state.expression;
+  syncCapTuck();
 }
 async function loadDemo() {
   if (state.busy || state.locked || state.fatal) return false;
@@ -446,7 +637,46 @@ function attachEvents() {
   $('open-file').addEventListener('click', () => $('file-input').click());
   $('file-input').addEventListener('change', () => { const file = $('file-input').files[0]; $('file-input').value = ''; void loadFile(file); });
   $('load-default').addEventListener('click', () => { void loadDefault(); });
+  $('load-modular').addEventListener('click', () => { void loadModular(); });
   $('load-demo').addEventListener('click', () => { void loadDemo(); });
+  $('play-mode-btn').addEventListener('click', () => {
+    if (state.poseMode === 'arena') exitArena();
+    else void enterArena();
+  });
+  function bindHold(id, onState) {
+    const el = $(id);
+    const down = e => { e.preventDefault(); el.setPointerCapture?.(e.pointerId); el.classList.add('pressed'); onState(true); syncArenaInput(); state.dirty = true; };
+    const up = e => { e.preventDefault(); el.classList.remove('pressed'); onState(false); syncArenaInput(); state.dirty = true; };
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('lostpointercapture', up);
+  }
+  function bindTap(id, actionName) {
+    const el = $(id);
+    el.addEventListener('pointerdown', e => {
+      e.preventDefault(); el.classList.add('pressed');
+      state.model?.fighter?.trigger(actionName);
+      state.dirty = true; updateUI();
+    });
+    const rel = () => el.classList.remove('pressed');
+    el.addEventListener('pointerup', rel);
+    el.addEventListener('pointercancel', rel);
+    el.addEventListener('pointerleave', rel);
+  }
+  bindHold('btn-left', on => { touchMove.left = on; });
+  bindHold('btn-right', on => { touchMove.right = on; });
+  bindHold('btn-block', () => {});
+  bindTap('btn-punch', 'punch');
+  bindTap('btn-kick', 'kick');
+  bindTap('btn-jump', 'jump');
+  $('physics-toggle').addEventListener('change', () => {
+    state.physicsEnabled = $('physics-toggle').checked;
+    if (!state.physicsEnabled) state.model?.physics?.reset();
+    samplePose(0);
+    changed();
+  });
+  $('expr-select').addEventListener('change', () => applyExpression($('expr-select').value));
   document.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); });
   document.addEventListener('drop', event => {
     if (!event.dataTransfer?.files.length || event.defaultPrevented || event.target.closest?.('#mocapPanel')) return;
@@ -466,10 +696,27 @@ function attachEvents() {
   document.addEventListener('fullscreenchange', () => { $('fullscreen').textContent = document.fullscreenElement ? 'Keluar layar penuh ⤡' : 'Layar penuh ⤢'; updateSize(); });
   document.addEventListener('visibilitychange', () => { lastTick = 0; if (document.hidden && state.player) { state.player.playing = false; changed(); } });
   document.addEventListener('keydown', event => {
-    if (/^(INPUT|SELECT|BUTTON|TEXTAREA)$/.test(event.target.tagName) || event.target.isContentEditable || !state.player || state.busy || state.locked || state.fatal) return;
-    if (!['Space', 'ArrowLeft', 'ArrowRight'].includes(event.code) || !preparePlayback()) return;
+    if (/^(INPUT|SELECT|BUTTON|TEXTAREA)$/.test(event.target.tagName) || event.target.isContentEditable || state.busy || state.locked || state.fatal) return;
+    if (state.poseMode === 'arena' && state.model?.fighter?.active) {
+      if (event.code === 'Escape') { event.preventDefault(); exitArena(); return; }
+      if (['KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight', 'KeyL', 'KeyS', 'ArrowDown', 'ShiftLeft', 'ShiftRight'].includes(event.code)) {
+        event.preventDefault(); heldKeys.add(event.code); syncArenaInput(); state.dirty = true; return;
+      }
+      if (!event.repeat) {
+        if (event.code === 'KeyJ' || event.code === 'KeyZ') { event.preventDefault(); state.model.fighter.trigger('punch'); state.dirty = true; return; }
+        if (event.code === 'KeyK' || event.code === 'KeyX') { event.preventDefault(); state.model.fighter.trigger('kick'); state.dirty = true; return; }
+        if (event.code === 'Space' || event.code === 'KeyW' || event.code === 'ArrowUp') { event.preventDefault(); state.model.fighter.trigger('jump'); state.dirty = true; return; }
+      }
+      return;
+    }
+    if (!state.player || !['Space', 'ArrowLeft', 'ArrowRight'].includes(event.code) || !preparePlayback()) return;
     if (event.code === 'Space') { event.preventDefault(); state.player.toggle(); changed(); }
     else if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') { event.preventDefault(); state.player.step((event.code === 'ArrowLeft' ? -1 : 1) / 24); samplePose(); changed(); }
+  });
+  document.addEventListener('keyup', event => {
+    if (!heldKeys.has(event.code)) return;
+    heldKeys.delete(event.code);
+    syncArenaInput();
   });
 }
 function tick(now) {
@@ -477,15 +724,18 @@ function tick(now) {
   if (state.fatal || !renderer || document.hidden) { lastTick = now; return; }
   const dt = lastTick ? Math.min(.1, Math.max(0, (now - lastTick) / 1000)) : 0;
   lastTick = now;
-  if (state.player?.playing && state.poseMode === 'clip' && !state.busy && !state.locked) {
+  if (state.poseMode === 'arena' && state.model?.fighter?.active && !state.busy && !state.locked) {
+    state.dirty = true;
+  } else if (state.player?.playing && state.poseMode === 'clip' && !state.busy && !state.locked) {
     state.player.advance(dt);
     state.dirty = true;
   }
-  const cameraMoved = controls.update();
-  if ((state.dirty || cameraMoved) && now - lastDraw >= 1000 / 30 - .5) {
+  const cameraMoved = state.poseMode === 'arena' ? false : controls.update();
+  const frameInterval = state.poseMode === 'arena' ? (1000 / 60 - 1) : (1000 / 30 - .5);
+  if ((state.dirty || cameraMoved) && now - lastDraw >= frameInterval) {
     try {
       if (renderer.getContext().isContextLost()) { fail(new Error('Konteks WebGL terputus. Muat ulang halaman untuk melanjutkan.')); return; }
-      samplePose(); renderer.render(scene, camera);
+      samplePose(dt); renderer.render(scene, camera);
       state.rendered++; state.dirty = false; lastDraw = now;
       updateUI();
     } catch (error) { fail(error); }
@@ -530,9 +780,14 @@ async function main() {
     attachEvents();
     window.MotionLab = {inspect, select: selectClip,
       seek(time) { if (preparePlayback()) { state.player.seek(time); samplePose(); changed(); } },
-      loadDefault};
+      loadDefault, loadModular, enterArena, exitArena};
     requestAnimationFrame(tick);
-    await loadDefault();
+    if (new URLSearchParams(location.search).get('play') === '1') {
+      const ok = await enterArena();
+      if (!ok) await loadDefault();
+    } else {
+      await loadDefault();
+    }
   } catch (error) { fail(new Error(`WebGL belum dapat dijalankan. ${error?.message || error}`)); }
 }
 void main();

@@ -9,8 +9,9 @@ const output = path.join(base, 'dist/hosted-02');
 const reports = path.join(base, 'reports');
 const digest = buffer => crypto.createHash('sha256').update(buffer).digest('hex');
 const staticModel = path.join(base, 'assets/Konad-Fighter-SF4-66.glb');
+const modularModel = path.join(base, 'assets/Konad-SF4-Modular-93.glb');
 const demoModel = path.join(base, 'assets/konad-rignet-demo.glb');
-const model = fs.readFileSync(staticModel), demo = fs.readFileSync(demoModel);
+const model = fs.readFileSync(staticModel), modular = fs.readFileSync(modularModel), demo = fs.readFileSync(demoModel);
 if (digest(model) !== 'a9a7a9ca27fa2042616b7dd988955ed2222b9d1c101a9ed7db9f5406bd6ca816') throw new Error('Static source hash mismatch');
 if (digest(demo) !== 'b2f85a725990a79efdc12313c7123ae4066dc37b43d471bcd757e359f6c51802') throw new Error('Demo source hash mismatch');
 const result = esbuild.buildSync({entryPoints: [path.join(base, 'src/main.js')], bundle: true, write: false,
@@ -36,6 +37,7 @@ function emit(name, data) {
   files[name] = {bytes: buffer.length, sha256: digest(buffer)};
 }
 emit('index.html', html);
+emit('assets/Konad-SF4-Modular-93.glb', modular);
 emit('assets/konad-rignet-demo.glb', demo);
 for (const name of ['vision_bundle.mjs', 'pose_landmarker_full.task', 'pose_landmarker_lite.task', 'wasm/vision_wasm_internal.js', 'wasm/vision_wasm_internal.wasm',
   'wasm/vision_wasm_nosimd_internal.js', 'wasm/vision_wasm_nosimd_internal.wasm']) {
@@ -54,6 +56,7 @@ emit('LICENSES.txt', 'Three.js r180 — MIT\n' + threeLicense + '\nMediaPipe Tas
   '\nMediaPipe pose_landmarker_full model: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task' +
   '\nMediaPipe pose_landmarker_lite model: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task\n');
 const manifest = {schema: 1, build: 'hosted-02', defaultModel: {name: path.basename(staticModel), sha256: digest(model), triangles: 30027, joints: 66, animations: 4, clips: ['CombatIdle', 'JabCross', 'RoundhouseKick', 'HookUppercut']},
+  modularModel: {name: path.basename(modularModel), sha256: digest(modular), triangles: 43320, joints: 94, slots: 8, physicsBones: 25, animations: 6, clips: ['CombatIdle', 'WalkForward', 'JabCross', 'RoundhouseKick', 'Jump', 'BlockGuard']},
   demoModel: {sha256: digest(demo), joints: 25, clips: ['Jab', 'Cross', 'Hook', 'FrontKick']},
   localInputPolicy: 'Local GLB/video stay in-browser. Only the shipped defaults and engine assets are published.', files};
 fs.writeFileSync(path.join(reports, 'build-hosted-02.json'), JSON.stringify(manifest, null, 2) + '\n');

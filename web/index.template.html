@@ -14,7 +14,7 @@
 <body>
 <header class="header">
   <div class="brand"><span class="brand-mark" aria-hidden="true">K</span><div><span class="eyebrow">KONAD / STUDIO 3D</span><h1>Motion Lab<span class="version">02</span></h1></div></div>
-  <div class="header-actions"><span class="local-badge"><i></i> Lokal, tanpa upload</span><button id="load-default" class="button subtle" hidden>Konad bawaan</button><button id="open-file" class="button primary">Buka GLB <span aria-hidden="true">↗</span></button><input id="file-input" type="file" accept=".glb,model/gltf-binary" hidden></div>
+  <div class="header-actions"><span class="local-badge"><i></i> Lokal, tanpa upload</span><button id="play-mode-btn" class="button primary">🎮 Mainkan Konad</button><button id="load-default" class="button subtle" hidden>Konad bawaan</button><button id="open-file" class="button subtle">Buka GLB <span aria-hidden="true">↗</span></button><input id="file-input" type="file" accept=".glb,model/gltf-binary" hidden></div>
 </header>
 <main class="workspace">
   <section class="viewer" aria-label="Studio pratinjau 3D">
@@ -24,7 +24,25 @@
       <div id="loading" class="loading"><div class="spinner"></div><span id="loading-text">Menyiapkan studio 3D…</span></div>
       <div id="fatal" class="fatal" role="alert" hidden><strong>Studio 3D tidak tersedia</strong><p id="fatal-text"></p><button id="reload" class="button primary">Muat ulang halaman</button></div>
       <div id="notice" class="notice" role="status" hidden></div>
-      <div class="stage-hint" aria-hidden="true"><span>Seret untuk putar</span><span>2 jari / scroll untuk zoom</span></div>
+      <div class="stage-hint" id="stage-hint" aria-hidden="true"><span>Seret untuk putar</span><span>2 jari / scroll untuk zoom</span></div>
+      <div id="arena-hud" class="arena-hud" hidden>
+        <div class="arena-top">
+          <span id="arena-state-badge" class="arena-badge">SIAGA</span>
+          <span class="arena-keys">A/D Jalan · J Pukul · K Tendang · Spasi Lompat · L Tangkis</span>
+        </div>
+        <div class="arena-controls">
+          <div class="arena-dpad" role="group" aria-label="Arah gerak">
+            <button id="btn-left" class="pad-btn" type="button" aria-label="Jalan kiri">◀</button>
+            <button id="btn-right" class="pad-btn" type="button" aria-label="Jalan kanan">▶</button>
+          </div>
+          <div class="arena-actions" role="group" aria-label="Aksi tempur">
+            <button id="btn-block" class="act-btn act-block" type="button">Tangkis</button>
+            <button id="btn-jump" class="act-btn act-jump" type="button">Lompat</button>
+            <button id="btn-punch" class="act-btn act-punch" type="button">Pukul</button>
+            <button id="btn-kick" class="act-btn act-kick" type="button">Tendang</button>
+          </div>
+        </div>
+      </div>
     </div>
     <nav class="camera-bar" aria-label="Sudut kamera"><span class="eyebrow">KAMERA</span><div class="camera-presets"><button data-camera="threeq" class="chip selected">3/4</button><button data-camera="front" class="chip">Depan</button><button data-camera="side" class="chip">Samping</button><button data-camera="back" class="chip">Belakang</button></div><button id="fit-camera" class="text-button" title="Kembalikan framing kamera">Pas kamera <span aria-hidden="true">⌖</span></button></nav>
     <div class="playback">
@@ -35,9 +53,27 @@
   </section>
   <aside class="sidebar" aria-label="Pengaturan animasi">
     <!--__MOCAP_PANEL__-->
+    <section id="modular-panel" class="panel-section" hidden>
+      <div class="section-heading"><h2>Karakter Modular</h2><span id="modular-badge" class="count-badge">8 slot</span></div>
+      <div id="modular-slots"></div>
+      <label id="physics-row" class="toggle-row" hidden><span>Fisika 25-tulang (goyangan)</span><input id="physics-toggle" type="checkbox" checked><span class="switch" aria-hidden="true"></span></label>
+      <div id="expr-wrap" style="margin-top:10px" hidden>
+        <label class="eyebrow" for="expr-select" style="display:block;margin-bottom:6px">EKSPRESI WAJAH</label>
+        <select id="expr-select" class="clip-select">
+          <option value="none">Normal</option>
+          <option value="Expr_FocusBrow">Fokus Tempur</option>
+          <option value="Expr_GritTeeth">Gertak Gigi</option>
+          <option value="Expr_BattleShout">Teriak Serang</option>
+          <option value="Expr_Angry">Marah</option>
+          <option value="Expr_Smile">Senyum</option>
+          <option value="Expr_Blink">Kedip</option>
+        </select>
+      </div>
+      <p class="small-note">Lepas/pasang topi otomatis mengatur kompresi rambut (0 mm tembus).</p>
+    </section>
     <section class="panel-section"><div class="section-heading"><h2>Gerakan</h2><span id="clip-count" class="count-badge">—</span></div><label class="sr-only" for="clip-select">Pilih gerakan</label><select id="clip-select" class="clip-select" disabled><option>Memuat…</option></select><div id="clip-grid" class="clip-grid"></div><p id="empty-clips" class="small-note" hidden>Rig ini statis. Pilih video di atas lalu Live / Bake untuk menggerakkannya, atau buka GLB yang sudah beranimasi.</p><label class="toggle-row"><span>Putar semua gerakan</span><input id="sequence" type="checkbox" disabled><span class="switch" aria-hidden="true"></span></label><label class="toggle-row"><span>Ulangi animasi</span><input id="loop" type="checkbox" checked disabled><span class="switch" aria-hidden="true"></span></label></section>
     <section class="panel-section"><div class="section-heading"><h2>Inspeksi</h2><span class="eyebrow">VIEW</span></div><label class="toggle-row"><span>Grid lantai</span><input id="grid" type="checkbox" checked><span class="switch" aria-hidden="true"></span></label><label class="toggle-row"><span>Skeleton</span><input id="skeleton" type="checkbox" disabled><span class="switch" aria-hidden="true"></span></label><label class="toggle-row"><span>Wireframe</span><input id="wireframe" type="checkbox" disabled><span class="switch" aria-hidden="true"></span></label><button id="screenshot" class="button outline wide" disabled>Simpan gambar <span aria-hidden="true">↓</span></button></section>
-    <section class="panel-section asset-info"><div class="section-heading"><h2>Model aktif</h2><span id="asset-status" class="asset-status">Memuat</span></div><dl class="stats"><div><dt>Triangle</dt><dd id="triangle-count">—</dd></div><div><dt>Tulang</dt><dd id="bone-count">—</dd></div></dl><p id="asset-note" class="small-note">Rig revisi 53 tulang, tanpa animasi. Pemeriksaan data lulus; mutu deformasi belum tervalidasi. Video mocap tidak menangkap gerak jari.</p><button id="load-demo" class="button outline wide">Demo 4 gerakan · rig25</button><p class="small-note">Membuka model lama yang berbeda, bukan mengubah rig53.</p><div class="local-note"><strong>File pilihan lo tetap di perangkat.</strong><p>Buka atau seret GLB mandiri ke studio. Maksimum 50 MB / 300 ribu triangle; tanpa Draco, meshopt, atau KTX2. Tidak ada file yang diunggah.</p></div></section>
+    <section class="panel-section asset-info"><div class="section-heading"><h2>Model aktif</h2><span id="asset-status" class="asset-status">Memuat</span></div><dl class="stats"><div><dt>Triangle</dt><dd id="triangle-count">—</dd></div><div><dt>Tulang</dt><dd id="bone-count">—</dd></div></dl><p id="asset-note" class="small-note">Rig revisi 53 tulang, tanpa animasi. Pemeriksaan data lulus; mutu deformasi belum tervalidasi. Video mocap tidak menangkap gerak jari.</p><button id="load-modular" class="button primary wide" style="margin-bottom:8px">Konad SF4 Modular · 94 tulang ★</button><button id="load-demo" class="button outline wide">Demo 4 gerakan · rig25</button><p class="small-note">Membuka model lama yang berbeda, bukan mengubah rig53.</p><div class="local-note"><strong>File pilihan lo tetap di perangkat.</strong><p>Buka atau seret GLB mandiri ke studio. Maksimum 50 MB / 300 ribu triangle; tanpa Draco, meshopt, atau KTX2. Tidak ada file yang diunggah.</p></div></section>
   </aside>
 </main>
 <noscript>Aktifkan JavaScript untuk menampilkan studio 3D.</noscript>
