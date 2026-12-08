@@ -169,6 +169,14 @@ test('FighterController handles walk, facing turn, punch->kick combo queue, jump
   for (let i = 0; i < 25; i++) ctrl.step(1 / 30);
   assert.equal(ctrl.state, 'block');
 
+  // Custom video-baked clip binding to Arena button
+  const customVideoClip = makeClip('Video_Silat_Punch', 0.75);
+  assert.equal(ctrl.bindMove('punch', customVideoClip), true);
+  ctrl.setBlock(false);
+  ctrl.step(1 / 30);
+  assert.equal(ctrl.trigger('punch'), true);
+  assert.equal(ctrl.currentAction?.getClip()?.name, 'Video_Silat_Punch');
+
   // Clean exit restores stage transform
   ctrl.exit();
   assert.equal(ctrl.active, false);

@@ -32,6 +32,7 @@ export class FighterController {
     this.basePos = model?.stage ? model.stage.position.clone() : new THREE.Vector3();
     this.baseRotY = model?.stage ? model.stage.rotation.y : 0;
     this.clips = new Map();
+    this.stateClips = new Map();
     this.actions = new Map();
     this.currentAction = null;
     if (model?.clips && model?.mixer) {
@@ -39,16 +40,25 @@ export class FighterController {
         this.clips.set(clip.name, clip);
       }
     }
+    for (const [st, clipName] of Object.entries(CLIP_FOR_STATE)) {
+      if (this.clips.has(clipName)) this.stateClips.set(st, this.clips.get(clipName));
+    }
   }
 
   get playable() {
-    return this.clips.has('CombatIdle') && (this.clips.has('WalkForward') || this.clips.has('JabCross') || this.clips.has('RoundhouseKick'));
+    return this.stateClips.has('idle') && (this.stateClips.has('walk') || this.stateClips.has('punch') || this.stateClips.has('kick'));
   }
 
   availableMoves() {
-    return Object.entries(CLIP_FOR_STATE)
-      .filter(([, clipName]) => this.clips.has(clipName))
-      .map(([state]) => state);
+    return Object.keys(CLIP_FOR_STATE).filter(st => this.stateClips.has(st));
+  }
+
+  bindMove(stateName, clip) {
+    if (!Object.hasOwn(CLIP_FOR_STATE, stateName) || !clip) return false;
+    this.clips.set(clip.name, clip);
+    this.stateClips.set(stateName, clip);
+    this.actions.delete(clip.name);
+    return true;
   }
 
   enter() {
@@ -105,8 +115,7 @@ export class FighterController {
 
   trigger(actionName) {
     if (!this.active || !ACTION_STATES.has(actionName)) return false;
-    const clipName = CLIP_FOR_STATE[actionName];
-    if (!this.clips.has(clipName)) return false;
+    if (!this.stateClips.has(actionName)) return false;
     if (!ACTION_STATES.has(this.state)) {
       this._playState(actionName, 0.08);
       if (actionName === 'punch' || actionName === 'kick') this.comboCount++;
@@ -117,13 +126,12 @@ export class FighterController {
   }
 
   _durationOf(stateName) {
-    const clip = this.clips.get(CLIP_FOR_STATE[stateName]);
+    const clip = this.stateClips.get(stateName);
     return clip ? clip.duration : 0.8;
   }
 
   _playState(nextState, fadeSec = 0.1) {
-    const clipName = CLIP_FOR_STATE[nextState];
-    const clip = this.clips.get(clipName) || this.clips.get('CombatIdle');
+    const clip = this.stateClips.get(nextState) || this.stateClips.get('idle');
     this.state = nextState;
     this.stateTime = 0;
     if (!clip || !this.model?.mixer) return;
@@ -197,22 +205,22 @@ export class FighterController {
           this.queuedAction = null;
           this._playState(next, 0.07);
           if (next === 'punch' || next === 'kick') this.comboCount++;
-        } else if (this.input.block && this.clips.has('BlockGuard')) {
+        } else if (this.input.block && this.stateClips.has('block')) {
           this._playState('block', 0.1);
-        } else if (mag > 0.05 && this.clips.has('WalkForward')) {
+        } else if (mag > 0.05 && this.stateClips.has('walk')) {
           this._playState('walk', 0.1);
         } else {
           this._playState('idle', 0.12);
         }
       }
-    } else if (this.input.block && this.clips.has('BlockGuard')) {
+    } else if (this.input.block && this.stateClips.has('block')) {
       if (this.state !== 'block') this._playState('block', 0.08);
     } else if (mag > 0.05) {
       this.x = clamp(this.x + dx * walkSpeed * h, -bound, bound);
       this.z = clamp(this.z + dz * walkSpeed * h, -bound, bound);
       targetYaw = Math.atan2(dx, dz);
       if (Math.abs(dx) > 0.1) this.facing = dx >= 0 ? 1 : -1;
-      if (this.state !== 'walk' && this.clips.has('WalkForward')) {
+      if (this.state !== 'walk' && this.stateClips.has('walk')) {
         this._playState('walk', 0.1);
       }
     } else if (this.state !== 'idle') {

@@ -50,6 +50,17 @@
   <div class="mocap-group">
     <h3>Klip &amp; export</h3>
     <div id="clipList" class="mocap-clips" aria-label="Semua klip animasi"><p class="small-note">Belum ada klip animasi.</p></div>
+    <div class="mocap-arena-bind" style="margin:10px 0;display:flex;gap:6px;align-items:center">
+      <select id="arenaBindSlot" class="mocap-text" aria-label="Slot tombol Arena 3D" style="flex:1;height:36px">
+        <option value="punch">Tombol Pukul (J)</option>
+        <option value="kick">Tombol Tendang (K)</option>
+        <option value="jump">Tombol Lompat (Spasi)</option>
+        <option value="walk">Tombol Jalan (WASD)</option>
+        <option value="block">Tombol Tangkis (L)</option>
+        <option value="idle">Pose Siaga (Idle)</option>
+      </select>
+      <button id="btnBindArena" type="button" class="button outline" style="height:36px;padding:0 11px;white-space:nowrap">Pasang ke Arena</button>
+    </div>
     <button id="btnExport" type="button" class="button outline wide" disabled>Export semua animasi (.GLB)</button>
     <p class="small-note">Klip lama tetap disertakan. Hasil bake baru ditambahkan jika ≥65% frame layak dan minimal 2 frame berhasil. Celah deteksi di tengah diinterpolasi halus.</p>
   </div>

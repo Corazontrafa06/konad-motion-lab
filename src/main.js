@@ -683,9 +683,20 @@ function attachEvents() {
   bindTap('btn-jump', 'jump');
   $('physics-toggle').addEventListener('change', () => {
     state.physicsEnabled = $('physics-toggle').checked;
+    if (state.model?.physics) state.model.physics.enabled = state.physicsEnabled;
     if (!state.physicsEnabled) state.model?.physics?.reset();
     samplePose(0);
     changed();
+  });
+  $('btnBindArena')?.addEventListener('click', () => {
+    const m = state.model, p = state.player;
+    if (!m?.fighter || !p || !m.clips.length) { notice('Pilih atau bake klip animasi dulu sebelum dipasang ke Arena.'); return; }
+    const slot = $('arenaBindSlot').value;
+    const clip = m.clips[p.index];
+    if (m.fighter.bindMove(slot, clip)) {
+      notice(`Klip "${clip.name}" dipasang ke tombol ${ARENA_STATE_LABELS[slot] || slot} di Arena 3D!`);
+      changed();
+    }
   });
   $('expr-select').addEventListener('change', () => applyExpression($('expr-select').value));
   document.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); });

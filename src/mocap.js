@@ -418,6 +418,9 @@ export function createMocap({getModel, setLocked, addClip, removeClip, selectCli
       const torso = [11, 12, 23, 24], body = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
       if (!torso.every(i => confident(world?.[i], .45)) || body.filter(i => confident(world?.[i], .4)).length < 6) return false;
       const applied = op.model.retargeter.apply(world, image, {...options, dt: clampDt(dt)});
+      if (applied.applied && op.model.physics?.active && op.model.physics.enabled) {
+        op.model.physics.step(clampDt(dt), true);
+      }
       updateSkeleton(op.model);
       return applied.applied === true;
     } finally { for (const mask of result.segmentationMasks || []) mask.close(); }
