@@ -32,6 +32,11 @@ test('Konad-SF4-Modular-93.glb passes validateGLB with 94 joints (incl. Jaw), 8 
     const weightChannels = anim.channels.filter(c => c.target.path === 'weights').length;
     assert.equal(weightChannels, 1, `Clip ${anim.name} must carry merged facial morph weights`);
   }
+  for (const mat of meta.document.materials || []) {
+    const pbr = mat.pbrMetallicRoughness || {};
+    assert.equal(mat.doubleSided, true, `Material ${mat.name} must be doubleSided for mobile WebGL`);
+    assert.ok(pbr.baseColorTexture || pbr.baseColorFactor, `Material ${mat.name} must export explicit glTF base color (no white procedural fallback)`);
+  }
   const meshNames = meta.document.meshes.map(m => m.name).sort();
   assert.deepEqual(meshNames, [
     'SF4_Body_Head_Mesh',
@@ -131,15 +136,16 @@ test('FighterController handles walk, facing turn, punch->kick combo queue, jump
   assert.equal(ctrl.enter(), true);
   assert.equal(ctrl.state, 'idle');
 
-  // Walk right
-  ctrl.setMove(1);
+  // Walk 3D diagonally forward-right (+X, -Z)
+  ctrl.setMove(1, -1);
   for (let i = 0; i < 15; i++) ctrl.step(1 / 30);
   assert.equal(ctrl.state, 'walk');
-  assert.ok(ctrl.x > 0.5, 'Expected Konad to walk forward +X');
+  assert.ok(ctrl.x > 0.35, 'Expected Konad to walk +X');
+  assert.ok(ctrl.z < -0.35, 'Expected Konad to walk -Z in 3D space');
   assert.equal(ctrl.facing, 1);
 
   // Trigger punch and queue kick combo
-  ctrl.setMove(0);
+  ctrl.setMove(0, 0);
   assert.equal(ctrl.trigger('punch'), true);
   assert.equal(ctrl.state, 'punch');
   assert.equal(ctrl.trigger('kick'), true);

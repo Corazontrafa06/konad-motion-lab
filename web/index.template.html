@@ -28,12 +28,13 @@
       <div id="arena-hud" class="arena-hud" hidden>
         <div class="arena-top">
           <span id="arena-state-badge" class="arena-badge">SIAGA</span>
-          <span class="arena-keys">A/D Jalan · J Pukul · K Tendang · Spasi Lompat · L Tangkis</span>
+          <span class="arena-keys">WASD/Panah: Gerak 3D · Seret: Putar 360° · J Pukul · K Tendang · Spasi Lompat · L Tangkis</span>
         </div>
         <div class="arena-controls">
-          <div class="arena-dpad" role="group" aria-label="Arah gerak">
-            <button id="btn-left" class="pad-btn" type="button" aria-label="Jalan kiri">◀</button>
-            <button id="btn-right" class="pad-btn" type="button" aria-label="Jalan kanan">▶</button>
+          <div class="arena-dpad" role="group" aria-label="Arah gerak 3D">
+            <span class="pad-gap"></span><button id="btn-up" class="pad-btn" type="button" aria-label="Jalan maju">▲</button><span class="pad-gap"></span>
+            <button id="btn-left" class="pad-btn" type="button" aria-label="Jalan kiri">◀</button><span class="pad-center" aria-hidden="true">3D</span><button id="btn-right" class="pad-btn" type="button" aria-label="Jalan kanan">▶</button>
+            <span class="pad-gap"></span><button id="btn-down" class="pad-btn" type="button" aria-label="Jalan mundur">▼</button><span class="pad-gap"></span>
           </div>
           <div class="arena-actions" role="group" aria-label="Aksi tempur">
             <button id="btn-block" class="act-btn act-block" type="button">Tangkis</button>

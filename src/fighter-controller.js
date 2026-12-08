@@ -22,11 +22,12 @@ export class FighterController {
     this.state = 'idle';
     this.x = 0;
     this.z = 0;
-    this.facing = 1; // +1 = right (+X), -1 = left (-X)
-    this.yaw = Math.PI / 2; // model rest faces -Z in glTF; +PI/2 faces +X, -PI/2 faces -X
+    this.facing = 1; // +1 right / -1 left (legacy indicator)
+    this.yaw = 0; // glTF +Z faces camera at yaw = 0!
+    this.cameraYaw = 0;
     this.stateTime = 0;
     this.comboCount = 0;
-    this.input = { moveX: 0, block: false };
+    this.input = { moveX: 0, moveZ: 0, block: false };
     this.queuedAction = null;
     this.basePos = model?.stage ? model.stage.position.clone() : new THREE.Vector3();
     this.baseRotY = model?.stage ? model.stage.rotation.y : 0;
@@ -56,11 +57,13 @@ export class FighterController {
     this.x = 0;
     this.z = 0;
     this.facing = 1;
-    this.yaw = Math.PI / 2;
+    this.yaw = 0; // Face forward (+Z) cleanly toward 3/4 camera on start!
+    this.cameraYaw = 0;
     this.state = 'idle';
     this.stateTime = 0;
     this.comboCount = 0;
     this.input.moveX = 0;
+    this.input.moveZ = 0;
     this.input.block = false;
     this.queuedAction = null;
     this.model.mixer.stopAllAction();
@@ -74,6 +77,7 @@ export class FighterController {
   exit() {
     this.active = false;
     this.input.moveX = 0;
+    this.input.moveZ = 0;
     this.input.block = false;
     this.queuedAction = null;
     if (this.model?.stage) {
@@ -84,8 +88,15 @@ export class FighterController {
     this.currentAction = null;
   }
 
-  setMove(dir) {
-    this.input.moveX = clamp(Number(dir) || 0, -1, 1);
+  // moveX: -1 left .. +1 right (screen space); moveZ: -1 up/forward .. +1 down/back (screen space)
+  setMove(x, z = 0) {
+    this.input.moveX = clamp(Number(x) || 0, -1, 1);
+    this.input.moveZ = clamp(Number(z) || 0, -1, 1);
+  }
+
+  // Camera azimuth yaw in radians (atan2(camPos.x - target.x, camPos.z - target.z))
+  setCameraYaw(rad) {
+    this.cameraYaw = Number.isFinite(rad) ? rad : 0;
   }
 
   setBlock(holding) {
@@ -101,7 +112,6 @@ export class FighterController {
       if (actionName === 'punch' || actionName === 'kick') this.comboCount++;
       return true;
     }
-    // Queue follow-up attack near end of current attack for responsive combo feel
     this.queuedAction = actionName;
     return true;
   }
@@ -143,23 +153,43 @@ export class FighterController {
     this.model.stage.rotation.y = this.yaw;
   }
 
+  _worldMoveVec() {
+    let sx = this.input.moveX;
+    let sz = this.input.moveZ;
+    const mag = Math.hypot(sx, sz);
+    if (mag < 0.05) return { dx: 0, dz: 0, mag: 0 };
+    if (mag > 1) { sx /= mag; sz /= mag; }
+    // Rotate screen-space input (sx=right, sz=toward camera) by cameraYaw into world XZ
+    const c = Math.cos(this.cameraYaw);
+    const s = Math.sin(this.cameraYaw);
+    return {
+      dx: sx * c + sz * s,
+      dz: -sx * s + sz * c,
+      mag: Math.min(1, mag),
+    };
+  }
+
   step(dt) {
     if (!this.active || !this.model) return false;
     const h = Number.isFinite(dt) ? clamp(dt, 0, 0.05) : 0;
     if (h <= 0) return false;
 
     this.stateTime += h;
-    const move = this.input.moveX;
-    const walkSpeed = 2.35;
-    const airSpeed = 1.95;
+    const { dx, dz, mag } = this._worldMoveVec();
+    const walkSpeed = 2.45;
+    const airSpeed = 2.05;
+    const bound = 6.5;
 
+    let targetYaw = this.yaw;
     if (ACTION_STATES.has(this.state)) {
       const dur = this._durationOf(this.state);
-      // Horizontal movement during jump or subtle combat step-in during strikes
-      if (this.state === 'jump' && Math.abs(move) > 0.05) {
-        this.x = clamp(this.x + move * airSpeed * h, -5.2, 5.2);
+      if (this.state === 'jump' && mag > 0.05) {
+        this.x = clamp(this.x + dx * airSpeed * h, -bound, bound);
+        this.z = clamp(this.z + dz * airSpeed * h, -bound, bound);
+        targetYaw = Math.atan2(dx, dz);
       } else if ((this.state === 'punch' || this.state === 'kick') && this.stateTime < dur * 0.45) {
-        this.x = clamp(this.x + this.facing * 0.38 * h, -5.2, 5.2);
+        this.x = clamp(this.x + Math.sin(this.yaw) * 0.36 * h, -bound, bound);
+        this.z = clamp(this.z + Math.cos(this.yaw) * 0.36 * h, -bound, bound);
       }
       if (this.stateTime >= dur - 0.03) {
         if (this.queuedAction) {
@@ -169,7 +199,7 @@ export class FighterController {
           if (next === 'punch' || next === 'kick') this.comboCount++;
         } else if (this.input.block && this.clips.has('BlockGuard')) {
           this._playState('block', 0.1);
-        } else if (Math.abs(move) > 0.05 && this.clips.has('WalkForward')) {
+        } else if (mag > 0.05 && this.clips.has('WalkForward')) {
           this._playState('walk', 0.1);
         } else {
           this._playState('idle', 0.12);
@@ -177,9 +207,11 @@ export class FighterController {
       }
     } else if (this.input.block && this.clips.has('BlockGuard')) {
       if (this.state !== 'block') this._playState('block', 0.08);
-    } else if (Math.abs(move) > 0.05) {
-      this.facing = move > 0 ? 1 : -1;
-      this.x = clamp(this.x + move * walkSpeed * h, -5.2, 5.2);
+    } else if (mag > 0.05) {
+      this.x = clamp(this.x + dx * walkSpeed * h, -bound, bound);
+      this.z = clamp(this.z + dz * walkSpeed * h, -bound, bound);
+      targetYaw = Math.atan2(dx, dz);
+      if (Math.abs(dx) > 0.1) this.facing = dx >= 0 ? 1 : -1;
       if (this.state !== 'walk' && this.clips.has('WalkForward')) {
         this._playState('walk', 0.1);
       }
@@ -187,11 +219,7 @@ export class FighterController {
       this._playState('idle', 0.12);
     }
 
-    // Smooth fighter turn yaw toward facing direction
-    // Rest pose faces -Z (glTF +Z = back, -Z = front); Wait: check glTF export_yup=True!
-    // In Blender Konad faces -Y -> glTF export_yup maps Blender (X,Y,Z) to glTF (X,Z,-Y) => facing +Z!
-    // So rotation.y = +PI/2 aims +Z toward +X (right), rotation.y = -PI/2 aims +Z toward -X (left)!
-    const targetYaw = this.facing >= 0 ? Math.PI / 2 : -Math.PI / 2;
+    // Smooth 360-degree turn toward heading
     let diff = targetYaw - this.yaw;
     while (diff > Math.PI) diff -= 2 * Math.PI;
     while (diff < -Math.PI) diff += 2 * Math.PI;
@@ -207,6 +235,8 @@ export class FighterController {
       active: this.active,
       state: this.state,
       x: Number(this.x.toFixed(3)),
+      z: Number(this.z.toFixed(3)),
+      yaw: Number(this.yaw.toFixed(3)),
       facing: this.facing,
       comboCount: this.comboCount,
       moves: this.availableMoves(),

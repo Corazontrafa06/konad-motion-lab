@@ -26,7 +26,7 @@ const ARENA_STATE_LABELS = {
   idle: 'SIAGA', walk: 'JALAN', punch: 'PUKUL 1-2', kick: 'TENDANG', jump: 'LOMPAT', block: 'TANGKIS'
 };
 const heldKeys = new Set();
-const touchMove = {left: false, right: false};
+const touchMove = {left: false, right: false, up: false, down: false};
 const formatInt = value => new Intl.NumberFormat('id-ID').format(value);
 const state = {ready: false, busy: false, locked: false, poseMode: 'rest', fatal: false, error: null, source: 'default', model: null, player: null, dirty: true, rendered: 0, preset: 'threeq', downloads: 0, physicsEnabled: true, expression: 'none'};
 const MODULAR_SLOT_META = [
@@ -192,19 +192,21 @@ function samplePose(dt = 0) {
   const m = state.model, p = state.player;
   if (!m) return;
   if (state.poseMode === 'arena' && m.fighter?.active) {
+    const prevX = m.fighter.x, prevZ = m.fighter.z;
+    // Camera-relative 3D movement: pushing UP moves forward along current camera view direction!
+    const camYaw = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
+    m.fighter.setCameraYaw(camYaw);
     m.fighter.step(dt);
-    if (contact) contact.position.x = m.fighter.x;
+    const moveDX = m.fighter.x - prevX, moveDZ = m.fighter.z - prevZ;
+    if (contact) { contact.position.x = m.fighter.x; contact.position.z = m.fighter.z; }
     if (m.physics?.active && state.physicsEnabled && dt > 0) m.physics.step(dt, true);
     m.root.updateMatrixWorld(true);
     for (const mesh of m.skinned) mesh.skeleton.update();
-    // Smooth 2.5D fighting-game follow camera tracking Konad across the dojo!
-    const followX = m.fighter.x;
-    const lerpK = Math.min(1, Math.max(0.08, dt * 6));
-    controls.target.x += (followX - controls.target.x) * lerpK;
-    controls.target.y += (1.02 - controls.target.y) * lerpK;
-    camera.position.x += (followX + 0.65 - camera.position.x) * lerpK;
-    camera.position.y += (1.52 - camera.position.y) * lerpK;
-    camera.position.z += (4.85 - camera.position.z) * lerpK;
+    // Free 360-degree Orbit Camera! Translates smoothly with Konad while respecting user drag/zoom!
+    controls.target.x += moveDX;
+    controls.target.z += moveDZ;
+    camera.position.x += moveDX;
+    camera.position.z += moveDZ;
     controls.update();
     return;
   }
@@ -336,6 +338,11 @@ async function loadBuffer(buffer, name, source) {
       if (!object.isMesh) return;
       meshes.push(object); object.frustumCulled = false;
       if (object.isSkinnedMesh) { skinned.push(object); object.skeleton.update(); }
+      if (source === 'modular') {
+        for (const mat of (Array.isArray(object.material) ? object.material : [object.material])) {
+          if (mat && 'side' in mat) mat.side = THREE.DoubleSide;
+        }
+      }
     });
     if (!meshes.length) throw new Error('GLB ini tidak memiliki mesh yang dapat ditampilkan.');
     const bounds = new THREE.Box3().setFromObject(root, true);
@@ -440,8 +447,10 @@ function syncArenaInput() {
   if (!f || !f.active) return;
   const left = touchMove.left || heldKeys.has('KeyA') || heldKeys.has('ArrowLeft');
   const right = touchMove.right || heldKeys.has('KeyD') || heldKeys.has('ArrowRight');
-  f.setMove((right ? 1 : 0) - (left ? 1 : 0));
-  const blk = heldKeys.has('KeyL') || heldKeys.has('KeyS') || heldKeys.has('ArrowDown') || heldKeys.has('ShiftLeft') || heldKeys.has('ShiftRight') || $('btn-block').classList.contains('pressed');
+  const up = touchMove.up || heldKeys.has('KeyW') || heldKeys.has('ArrowUp');
+  const down = touchMove.down || heldKeys.has('KeyS') || heldKeys.has('ArrowDown');
+  f.setMove((right ? 1 : 0) - (left ? 1 : 0), (down ? 1 : 0) - (up ? 1 : 0));
+  const blk = heldKeys.has('KeyL') || heldKeys.has('ShiftLeft') || heldKeys.has('ShiftRight') || $('btn-block').classList.contains('pressed');
   f.setBlock(blk);
 }
 async function enterArena() {
@@ -456,7 +465,7 @@ async function enterArena() {
   if (!state.model.fighter.enter()) return false;
   state.poseMode = 'arena';
   controls.target.set(0, 1.02, 0);
-  camera.position.set(0.65, 1.52, 4.85);
+  camera.position.set(1.85, 1.55, 4.45); // Crisp front-3/4 view showing face, red scarf & full body!
   controls.update();
   notice('');
   changed();
@@ -465,10 +474,10 @@ async function enterArena() {
 function exitArena() {
   if (state.poseMode !== 'arena') return;
   heldKeys.clear();
-  touchMove.left = touchMove.right = false;
-  for (const id of ['btn-left', 'btn-right', 'btn-block', 'btn-jump', 'btn-punch', 'btn-kick']) $(id)?.classList.remove('pressed');
+  touchMove.left = touchMove.right = touchMove.up = touchMove.down = false;
+  for (const id of ['btn-up', 'btn-down', 'btn-left', 'btn-right', 'btn-block', 'btn-jump', 'btn-punch', 'btn-kick']) $(id)?.classList.remove('pressed');
   state.model?.fighter?.exit();
-  if (contact) contact.position.x = 0;
+  if (contact) { contact.position.x = 0; contact.position.z = 0; }
   state.poseMode = state.player ? 'clip' : 'rest';
   activeAction = null; activeIndex = -1;
   if (state.player) state.player.playing = true;
@@ -664,6 +673,8 @@ function attachEvents() {
     el.addEventListener('pointercancel', rel);
     el.addEventListener('pointerleave', rel);
   }
+  bindHold('btn-up', on => { touchMove.up = on; });
+  bindHold('btn-down', on => { touchMove.down = on; });
   bindHold('btn-left', on => { touchMove.left = on; });
   bindHold('btn-right', on => { touchMove.right = on; });
   bindHold('btn-block', () => {});
@@ -699,13 +710,13 @@ function attachEvents() {
     if (/^(INPUT|SELECT|BUTTON|TEXTAREA)$/.test(event.target.tagName) || event.target.isContentEditable || state.busy || state.locked || state.fatal) return;
     if (state.poseMode === 'arena' && state.model?.fighter?.active) {
       if (event.code === 'Escape') { event.preventDefault(); exitArena(); return; }
-      if (['KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight', 'KeyL', 'KeyS', 'ArrowDown', 'ShiftLeft', 'ShiftRight'].includes(event.code)) {
+      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyL', 'ShiftLeft', 'ShiftRight'].includes(event.code)) {
         event.preventDefault(); heldKeys.add(event.code); syncArenaInput(); state.dirty = true; return;
       }
       if (!event.repeat) {
         if (event.code === 'KeyJ' || event.code === 'KeyZ') { event.preventDefault(); state.model.fighter.trigger('punch'); state.dirty = true; return; }
         if (event.code === 'KeyK' || event.code === 'KeyX') { event.preventDefault(); state.model.fighter.trigger('kick'); state.dirty = true; return; }
-        if (event.code === 'Space' || event.code === 'KeyW' || event.code === 'ArrowUp') { event.preventDefault(); state.model.fighter.trigger('jump'); state.dirty = true; return; }
+        if (event.code === 'Space') { event.preventDefault(); state.model.fighter.trigger('jump'); state.dirty = true; return; }
       }
       return;
     }
@@ -730,7 +741,7 @@ function tick(now) {
     state.player.advance(dt);
     state.dirty = true;
   }
-  const cameraMoved = state.poseMode === 'arena' ? false : controls.update();
+  const cameraMoved = controls.update();
   const frameInterval = state.poseMode === 'arena' ? (1000 / 60 - 1) : (1000 / 30 - .5);
   if ((state.dirty || cameraMoved) && now - lastDraw >= frameInterval) {
     try {
