@@ -25,6 +25,7 @@ test('Konad-SF4-Modular-93.glb passes validateGLB with 94 joints (incl. Jaw), 8 
     'CombatIdle',
     'JabCross',
     'Jump',
+    'Roll',
     'RoundhouseKick',
     'WalkForward',
   ]);

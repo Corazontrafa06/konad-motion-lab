@@ -56,7 +56,7 @@ emit('LICENSES.txt', 'Three.js r180 — MIT\n' + threeLicense + '\nMediaPipe Tas
   '\nMediaPipe pose_landmarker_full model: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task' +
   '\nMediaPipe pose_landmarker_lite model: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task\n');
 const manifest = {schema: 1, build: 'hosted-02', defaultModel: {name: path.basename(staticModel), sha256: digest(model), triangles: 30027, joints: 66, animations: 4, clips: ['CombatIdle', 'JabCross', 'RoundhouseKick', 'HookUppercut']},
-  modularModel: {name: path.basename(modularModel), sha256: digest(modular), triangles: 43320, joints: 94, slots: 8, physicsBones: 25, animations: 6, clips: ['CombatIdle', 'WalkForward', 'JabCross', 'RoundhouseKick', 'Jump', 'BlockGuard']},
+  modularModel: {name: path.basename(modularModel), sha256: digest(modular), triangles: 43320, joints: 94, slots: 8, physicsBones: 25, animations: 7, clips: ['CombatIdle', 'WalkForward', 'JabCross', 'RoundhouseKick', 'Jump', 'BlockGuard', 'Roll']},
   demoModel: {sha256: digest(demo), joints: 25, clips: ['Jab', 'Cross', 'Hook', 'FrontKick']},
   localInputPolicy: 'Local GLB/video stay in-browser. Only the shipped defaults and engine assets are published.', files};
 fs.writeFileSync(path.join(reports, 'build-hosted-02.json'), JSON.stringify(manifest, null, 2) + '\n');

@@ -28,7 +28,7 @@
       <div id="arena-hud" class="arena-hud" hidden>
         <div class="arena-top">
           <span id="arena-state-badge" class="arena-badge">SIAGA</span>
-          <span class="arena-keys">WASD/Panah: Gerak 3D · Seret: Putar 360° · J Pukul · K Tendang · Spasi Lompat · L Tangkis</span>
+          <span class="arena-keys">WASD/Panah: Gerak 3D · Seret: Putar 360° · J Pukul · K Tendang · Spasi Lompat · Q Guling · L Tangkis</span>
         </div>
         <div class="arena-controls">
           <div class="arena-dpad" role="group" aria-label="Arah gerak 3D">
@@ -37,10 +37,11 @@
             <span class="pad-gap"></span><button id="btn-down" class="pad-btn" type="button" aria-label="Jalan mundur">▼</button><span class="pad-gap"></span>
           </div>
           <div class="arena-actions" role="group" aria-label="Aksi tempur">
-            <button id="btn-block" class="act-btn act-block" type="button">Tangkis</button>
+            <button id="btn-roll" class="act-btn act-roll" type="button">Guling</button>
             <button id="btn-jump" class="act-btn act-jump" type="button">Lompat</button>
+            <button id="btn-block" class="act-btn act-block" type="button">Tangkis</button>
             <button id="btn-punch" class="act-btn act-punch" type="button">Pukul</button>
-            <button id="btn-kick" class="act-btn act-kick" type="button">Tendang</button>
+            <button id="btn-kick" class="act-btn act-kick" type="button" style="grid-column:span 2">Tendang</button>
           </div>
         </div>
       </div>

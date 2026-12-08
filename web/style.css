@@ -17,5 +17,6 @@
 .act-kick{background:#d9483bdd;border-color:#ff9e96;color:#fff}
 .act-jump{background:#2d7ec8dd;border-color:#8ecaff;color:#fff}
 .act-block{background:#2a3748dd;border-color:#7d91aa;color:#e6eef8}
+.act-roll{background:#2c8f6add;border-color:#84e3be;color:#fff}
 .pad-btn.pressed,.act-btn.pressed{transform:scale(.93);filter:brightness(1.22)}
 @media(max-width:820px){.arena-keys{display:none}.arena-dpad{grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:3px}.pad-btn{width:44px;height:44px;font-size:16px}.act-btn{min-width:66px;height:44px;font-size:11px}}

@@ -7,9 +7,10 @@ const CLIP_FOR_STATE = {
   kick: 'RoundhouseKick',
   jump: 'Jump',
   block: 'BlockGuard',
+  roll: 'Roll',
 };
 
-const ACTION_STATES = new Set(['punch', 'kick', 'jump']);
+const ACTION_STATES = new Set(['punch', 'kick', 'jump', 'roll']);
 
 function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
@@ -184,8 +185,9 @@ export class FighterController {
 
     this.stateTime += h;
     const { dx, dz, mag } = this._worldMoveVec();
-    const walkSpeed = 2.45;
-    const airSpeed = 2.05;
+    const walkSpeed = 3.15; // Stride-matched to CC0 Jog_Fwd_Loop (zero foot drag!)
+    const airSpeed = 2.25;
+    const rollSpeed = 3.85;
     const bound = 6.5;
 
     let targetYaw = this.yaw;
@@ -195,6 +197,9 @@ export class FighterController {
         this.x = clamp(this.x + dx * airSpeed * h, -bound, bound);
         this.z = clamp(this.z + dz * airSpeed * h, -bound, bound);
         targetYaw = Math.atan2(dx, dz);
+      } else if (this.state === 'roll' && this.stateTime < dur * 0.78) {
+        this.x = clamp(this.x + Math.sin(this.yaw) * rollSpeed * h, -bound, bound);
+        this.z = clamp(this.z + Math.cos(this.yaw) * rollSpeed * h, -bound, bound);
       } else if ((this.state === 'punch' || this.state === 'kick') && this.stateTime < dur * 0.45) {
         this.x = clamp(this.x + Math.sin(this.yaw) * 0.36 * h, -bound, bound);
         this.z = clamp(this.z + Math.cos(this.yaw) * 0.36 * h, -bound, bound);

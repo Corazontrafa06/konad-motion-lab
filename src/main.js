@@ -17,13 +17,14 @@ const descriptions = {
   WalkForward: 'Langkah maju gaya fighter (loop)',
   JabCross: 'Kombo jab + cross (1-2 tinju)',
   RoundhouseKick: 'Tendangan memutar tinggi',
-  Jump: 'Lompat taktis + mendarat',
-  BlockGuard: 'Tangkis tinggi pelindung wajah',
+  Jump: 'Lompat tuck udara (CMU 135)',
+  BlockGuard: 'Tangkis rendah (CMU 135)',
+  Roll: 'Guling hindar / dodge (CC0)',
   HookUppercut: 'Kombo hook + uppercut',
   Jab: 'Pukulan depan', Cross: 'Pukulan silang', Hook: 'Pukulan kait', FrontKick: 'Tendangan depan'
 };
 const ARENA_STATE_LABELS = {
-  idle: 'SIAGA', walk: 'JALAN', punch: 'PUKUL 1-2', kick: 'TENDANG', jump: 'LOMPAT', block: 'TANGKIS'
+  idle: 'SIAGA', walk: 'LARI', punch: 'PUKUL 1-2', kick: 'TENDANG', jump: 'LOMPAT', block: 'TANGKIS', roll: 'GULING'
 };
 const heldKeys = new Set();
 const touchMove = {left: false, right: false, up: false, down: false};
@@ -475,7 +476,7 @@ function exitArena() {
   if (state.poseMode !== 'arena') return;
   heldKeys.clear();
   touchMove.left = touchMove.right = touchMove.up = touchMove.down = false;
-  for (const id of ['btn-up', 'btn-down', 'btn-left', 'btn-right', 'btn-block', 'btn-jump', 'btn-punch', 'btn-kick']) $(id)?.classList.remove('pressed');
+  for (const id of ['btn-up', 'btn-down', 'btn-left', 'btn-right', 'btn-block', 'btn-jump', 'btn-punch', 'btn-kick', 'btn-roll']) $(id)?.classList.remove('pressed');
   state.model?.fighter?.exit();
   if (contact) { contact.position.x = 0; contact.position.z = 0; }
   state.poseMode = state.player ? 'clip' : 'rest';
@@ -681,6 +682,7 @@ function attachEvents() {
   bindTap('btn-punch', 'punch');
   bindTap('btn-kick', 'kick');
   bindTap('btn-jump', 'jump');
+  bindTap('btn-roll', 'roll');
   $('physics-toggle').addEventListener('change', () => {
     state.physicsEnabled = $('physics-toggle').checked;
     if (state.model?.physics) state.model.physics.enabled = state.physicsEnabled;
@@ -728,6 +730,7 @@ function attachEvents() {
         if (event.code === 'KeyJ' || event.code === 'KeyZ') { event.preventDefault(); state.model.fighter.trigger('punch'); state.dirty = true; return; }
         if (event.code === 'KeyK' || event.code === 'KeyX') { event.preventDefault(); state.model.fighter.trigger('kick'); state.dirty = true; return; }
         if (event.code === 'Space') { event.preventDefault(); state.model.fighter.trigger('jump'); state.dirty = true; return; }
+        if (event.code === 'KeyQ' || event.code === 'KeyE') { event.preventDefault(); state.model.fighter.trigger('roll'); state.dirty = true; return; }
       }
       return;
     }
